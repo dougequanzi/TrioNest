@@ -208,14 +208,16 @@ namespace Nest {
                 y+=(b.Y-a.Y)*f-h*(.31f+.32f*4*f*(1-f));
                 prop="prop_bowl_rice";size=.31f*h;
             }else if(scene=="tease"&&t>=1.2&&t<3.9){
-                float f=(float)Math.Sin((t-1.2)/2.7*Math.PI);
-                x+=(b.X-a.X-dir*h*.31f)*f;
-                y+=(b.Y-a.Y)*f-h*(.58f+.4f*(float)Math.Sin(Math.PI*f));
-                spin=t;
+                var palm=Hand(a);
+                float f=(float)Math.Sin(Math.Min(1,Math.Max(0,(t-1.4)/2.3))*Math.PI);
+                x=palm.X+(b.X-dir*h*.31f-palm.X)*f;
+                y=palm.Y+(b.Y-.58f*h-palm.Y)*f-.4f*h*(float)Math.Sin(Math.PI*f);
+                spin=f*360/168;
             }else if(scene=="light"&&t>=1){
                 float f=(float)Math.Min(1,(t-1)/1.45);
-                x+=(b.X-a.X-dir*.42f*h)*f;
-                y+=(b.Y-a.Y)*f-h*(.57f-.45f*f+.12f*4*f*(1-f));
+                var palm=Hand(a);
+                x=palm.X+(b.X-dir*.42f*h-palm.X)*f;
+                y=palm.Y+(b.Y-.12f*h-palm.Y)*f-h*.12f*4*f*(1-f);
                 spin=f;size=.18f*h;
             }else{if(star.Visible)star.Hide();return;}
             var area=a.Area;

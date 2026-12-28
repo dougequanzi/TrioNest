@@ -151,10 +151,10 @@ namespace Nest {
             const int height=147;
             int a=first[scene],b=second[scene];
             // Retain the final pose while stopped at the end, before the desktop releases the actors.
-            var frame=Room.WorkStage(kinds[scene],a,b,Math.Min(t,lengths[scene]-.001),left,feet,right,feet,height);
+            var frame=Room.WorkStage(art,kinds[scene],a,b,Math.Min(t,lengths[scene]-.001),left,feet,right,feet,height,175);
             Backdrop(g);Shadow(g,left,feet);Shadow(g,right,feet);
-            art.Draw(g,a,frame.A,left,feet,height);
-            art.Draw(g,b,frame.B,right,feet,height);
+            art.Draw(g,a,frame.A,left,feet,height,(kinds[scene]=="after"||frame.A=="pass_star")&&StarToss.Right(left,right,height));
+            art.Draw(g,b,frame.B,right,feet,height,(kinds[scene]=="after"||frame.B=="pass_star")&&StarToss.Right(right,left,height));
             if(frame.Prop!=null&&frame.Size>0){
                 var state=g.Save();
                 g.TranslateTransform(frame.X,frame.Y);

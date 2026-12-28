@@ -320,13 +320,30 @@ namespace Nest
                                   f.hit_w*s+2,f.hit_h*s+2);
         }
 
-        internal void Draw(Graphics g, int id, string pose, float x, float y, float h)
+        // Centres of the painted glints above the three palms in 18_pass_star.png.
+        static readonly Point[] glints = { new Point(124,169), new Point(135,265), new Point(101,228) };
+        internal PointF StarHand(int id, float x, float y, int height, bool right)
+        {
+            float s = (float)height / spec.character_reference_height_px;
+            float offset = (glints[id].X - Choose(id, "pass_star").anchor_x) * s;
+            return new PointF(x + (right ? -offset : offset), y + (glints[id].Y - spec.character_baseline_y) * s);
+        }
+
+        internal void Draw(Graphics g, int id, string pose, float x, float y, float h, bool right=false)
         {
             var frame = Choose(id, pose);
             float s = h / spec.character_reference_height_px;
             // All caller coordinates denote feet, including drag and sit. Their
             // special manifest anchors describe the grab point and seat, not feet.
-            frame.Paint(pack, g, x - frame.anchor_x * s, y - spec.character_baseline_y * s, s);
+            if (right)
+            {
+                var saved = g.Save();
+                g.TranslateTransform(x, y);
+                g.ScaleTransform(-1, 1);
+                frame.Paint(pack, g, -frame.anchor_x * s, -spec.character_baseline_y * s, s);
+                g.Restore(saved);
+            }
+            else frame.Paint(pack, g, x - frame.anchor_x * s, y - spec.character_baseline_y * s, s);
             if (actors[id].ByName.ContainsKey(pose)) return;
             if (pose == "work_1" || pose == "work_2" || pose == "rush_cheer")
             {

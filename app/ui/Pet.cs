@@ -104,7 +104,7 @@ namespace Nest {
             g.Restore(tr);
         }
         // Moving the same pixels costs less than resampling all 512x512 sprites every tick.
-        internal void PaintFrame(Art art,double time,int h,bool focus,bool passing){
+        internal void PaintFrame(Art art,double time,int h,bool focus,bool right){
             double t=Math.Max(0,time-Began),phase=time*2.5+Id*1.3;
             double bob=0,tilt=0; string pose="idle";
             if(Held){pose="drag";tilt=3.8*Math.Sin(time*5);bob=.009*Math.Sin(phase);}
@@ -125,7 +125,7 @@ namespace Nest {
                 pose="work_"+(1+(int)(t*(Id==0?.60:3.8))%2);bob=.006*Math.Abs(Math.Sin(14*t));
             }else if(Act=="rush"){ pose="rush_cheer";bob=.045*Math.Abs(Math.Sin(7*t));tilt=2*Math.Sin(5*t);}
             else if(Act=="eat"){ pose="eat_"+(1+(int)(t*2.2)%2); bob=.012*Math.Abs(Math.Sin(7*t));}
-            else if(Act=="pass"){pose=passing?"pass_star":"idle";}
+            else if(Act=="pass"){pose=Expression;}
             else if(Act=="greet"){pose="wave_greet";tilt=2*Math.Sin(t*6);}
             else if(Act=="pat"||Act=="goodnight")pose=Expression;
             else if(Act=="chat"||Act=="duet"){
@@ -154,7 +154,7 @@ namespace Nest {
             if(pose=="happy")tilt=3*Math.Sin(t*7)*Math.Max(0,1-t/1.2);
             if(!focus && pose=="idle")bob=.004*(1+Math.Sin(phase));
             double jump=(time-Jump)/.46;
-            if(jump>=0 && jump<1 && !Held && !Asleep)bob+=.115*4*jump*(1-jump);
+            if(jump>=0 && jump<1 && !Held && !Asleep && pose!="pass_star")bob+=.115*4*jump*(1-jump);
             int w=(int)Math.Ceiling(1.42*h); if((w&1)!=0)w++;
             if(board==null||board.Width!=w){
                 if(board!=null)board.Dispose();
@@ -174,19 +174,22 @@ namespace Nest {
             float chipTop=Math.Max(2,foot-art.Height(Id,pose,h)-31*density-(pose=="confused"?h*.12f:0));
             bool chip=OnDuty!=JobState.Unknown&&!focus&&pos.Y+chipTop>=WorkArea.Top+1;
             if(chip)code+=40000*(int)OnDuty;
+            if(right)code=-code-1;
             Pose=pose;
             PointF anchor=art.BubbleAnchor(Id,pose,h);
+            if(right)anchor.X=-anchor.X;
             Bubble=new Point(Feet.X+(int)Math.Round(anchor.X),Feet.Y+(int)Math.Round(anchor.Y)-dy);
             if(chip)Bubble=new Point(Feet.X,Math.Min(Bubble.Y,pos.Y+(int)chipTop-2));
             if(code!=lastId||pose!=lastPose){
                 pivotY=(int)Math.Round(foot-.45f*h);
                 hitAngle=(float)(turn*.5*Math.PI/180);
                 hitBounds=art.HitBounds(Id,pose,h);
+                if(right)hitBounds.X=-hitBounds.Right;
                 hitBounds.Offset(0,foot);
                 using(var g=Art.PenBoard(board)){
                     g.Clear(Color.Transparent);
                     var save=g.Save();g.TranslateTransform(w*.5f,foot-.45f*h);g.RotateTransform(turn*.5f);
-                    art.Draw(g,Id,pose,0,.45f*h,h);g.Restore(save);
+                    art.Draw(g,Id,pose,0,.45f*h,h,right);g.Restore(save);
                     if(pose=="confused")
                         art.Prop(g,"prop_question",w*.5f-.39f*h,foot-1.04f*h,.235f*h);
                     if(chip){
@@ -234,7 +237,7 @@ namespace Nest {
                 g.Clear(Color.Transparent);g.TranslateTransform(w/2f,w/2f);g.RotateTransform((float)(progress*168));
                 art.Prop(g,prop,0,0,size);
             }
-            Present(board,(int)x-w/2,(int)y-w/2);if(!Visible)Show();
+            Present(board,(int)Math.Round(x-w*.5f),(int)Math.Round(y-w*.5f));if(!Visible)Show();
         }
         protected override void Dispose(bool disposing){if(disposing&&board!=null){board.Dispose();board=null;}base.Dispose(disposing);}
     }

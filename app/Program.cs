@@ -12,7 +12,7 @@ using Timer=System.Windows.Forms.Timer;
 
 [assembly:AssemblyTitle("三小只同居屋  室友相伴")]
 [assembly:AssemblyProduct("三小只同居屋")]
-[assembly:AssemblyVersion("2.6.0.0")]
+[assembly:AssemblyVersion("2.6.1.0")]
 namespace Nest {
     internal static class Program {
         [STAThread] static int Main(string[] args){
@@ -228,7 +228,8 @@ namespace Nest {
             foreach(var p in pets){
                 if(!Shown(p))continue;
                 p.OnDuty=Reaction(p);p.WorkBegan=tracks[p.Id].Began;
-                p.PaintFrame(art,now,p.BodyHeight,Focused,p==catching);
+                bool toss=p.Act=="pass"||p.Act=="duet"&&(scene=="after"||p.Expression=="pass_star");
+                p.PaintFrame(art,now,p.BodyHeight,Focused,toss&&HandRight(p));
             }
             if(scene=="pass")DrawStar();
             else if(Duet)DrawDuet();

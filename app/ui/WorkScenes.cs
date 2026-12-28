@@ -11,7 +11,7 @@ namespace Nest {
 
         // The desktop and rehearsal panel share a single clock, silhouette and prop trajectory.
         // t starts after the approach. Coordinates are feet, prop coordinates are its centre.
-        internal static WorkFrame WorkStage(string kind,int aId,int bId,double t,float ax,float ay,float bx,float by,int h){
+        internal static WorkFrame WorkStage(Art art,string kind,int aId,int bId,double t,float ax,float ay,float bx,float by,int h,float top){
             var frame=new WorkFrame();
             t=Math.Max(0,t);
             float dx=bx-ax,dy=by-ay;
@@ -53,8 +53,9 @@ namespace Nest {
                     // Only the duty star changes hands. It settles beside the new worker.
                     float f=(float)Math.Max(0,Math.Min(1,(t-1.55)/2.1));
                     f=f*f*(3-2*f);
-                    frame.X=ax+dx*f+hand*(1-2*f);
-                    frame.Y=ay+dy*f-h*(.57f+.23f*4*f*(1-f));
+                    var palm=art.StarHand(aId,ax,ay,h,StarToss.Right(ax,bx,h));
+                    frame.X=palm.X+(bx-hand-palm.X)*f;
+                    frame.Y=palm.Y+(by-.57f*h-palm.Y)*f-h*.23f*4*f*(1-f);
                     if(t>3.65){
                         float land=(float)Math.Min(1,(t-3.65)/1.2);
                         frame.Y+=h*(.4f*land*land*(3-2*land)-.018f*(float)Math.Sin(5*(t-3.65)));
@@ -69,20 +70,21 @@ namespace Nest {
                     if(t<.85){frame.A="wave_greet";frame.B="happy";break;}
                     if(t>=7.35){frame.A=frame.B="laugh_big";break;}
                     // Two full rallies. Each receiver reaches out just before the catch.
-                    double toss=Math.Min(4,(t-.85)/1.45);
+                    double toss=(t-.85)/1.45;
                     int leg=Math.Min(3,(int)toss);
-                    float phase=(float)(toss-leg);
-                    string send=phase<.28?"pass_star":leg<2?"happy":"laugh_big";
-                    string receive=phase<.72?"idle":"pass_star";
-                    frame.A=leg%2==0?send:receive;
-                    frame.B=leg%2==0?receive:send;
-                    if(t>=6.65){frame.A="pass_star";frame.B="happy";}
-                    float f=leg%2==0?phase:1-phase;
-                    frame.X=ax+dx*f+hand*(1-2*f);
-                    frame.Y=ay+dy*f-h*(.56f+(leg<2?.68f:.81f)*4*f*(1-f));
+                    var a=art.StarHand(aId,ax,ay,h,StarToss.Right(ax,bx,h));
+                    var b=art.StarHand(bId,bx,by,h,StarToss.Right(bx,ax,h));
+                    bool outbound=leg%2==0;
+                    var flight=new StarToss(leg,toss-leg,outbound?a:b,outbound?b:a,(leg<2?.68f:.81f)*h,top+.21f*h);
+                    string send=flight.Sending?"pass_star":leg<2?"happy":"laugh_big";
+                    string receive=flight.Receiving?"pass_star":"idle";
+                    frame.A=outbound?send:receive;
+                    frame.B=outbound?receive:send;
+                    if(t>=6.65)frame.B="happy";
+                    frame.X=flight.X;frame.Y=flight.Y;
                     frame.Prop="prop_star_gold";
                     frame.Size=.245f*h*(float)Math.Min(1,(7.35-t)/.45);
-                    frame.Spin=toss*360/168;
+                    frame.Spin=flight.Spin;
                     break;
                 }
                 default:frame.Done=true;break;
@@ -91,15 +93,18 @@ namespace Nest {
             return frame;
         }
 
+        WorkFrame CurrentWorkFrame(Pet a,Pet b,double t){
+            var area=a.WorkArea;
+            return WorkStage(art,scene,a.Id,b.Id,t,a.Feet.X,a.Feet.Y,b.Feet.X,b.Feet.Y,a.BodyHeight,area.Top);
+        }
         void ActWorkDuet(Pet a,Pet b,double t){
-            var f=WorkStage(scene,a.Id,b.Id,t,a.X,a.Y,b.X,b.Y,a.BodyHeight);
+            var f=CurrentWorkFrame(a,b,t);
             if(f.Done){FinishPlay();return;}
             a.Expression=f.A;b.Expression=f.B;
         }
 
         void DrawWorkDuet(Pet a,Pet b,double t){
-            int h=a.BodyHeight;
-            var f=WorkStage(scene,a.Id,b.Id,t,a.X,a.Y,b.X,b.Y,h);
+            var f=CurrentWorkFrame(a,b,t);
             if(f.Prop==null){
                 if(star.Visible)star.Hide();
                 return;
@@ -108,12 +113,6 @@ namespace Nest {
             int pixels=(int)f.Size;
             // Star.At uses a square 1.57 times the item size plus four transparent pixels.
             float margin=(int)(pixels*1.57)*.5f+3;
-            if(scene=="after"){
-                // Compress high throws near the upper edge rather than flattening their apex.
-                float baseY=Math.Min(a.Y,b.Y)-.56f*h;
-                float space=Math.Max(0,baseY-area.Top-margin);
-                if(f.Y<baseY&&space<.81f*h)f.Y=baseY-(baseY-f.Y)*space/(.81f*h);
-            }
             float x=Math.Max(area.Left+margin,Math.Min(area.Right-margin,f.X));
             float y=Math.Max(area.Top+margin,Math.Min(area.Bottom-margin,f.Y));
             star.At(art,x,y,pixels,f.Spin,f.Prop);

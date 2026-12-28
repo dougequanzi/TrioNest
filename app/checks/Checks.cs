@@ -160,7 +160,7 @@ namespace Nest {
                     }
                     Require(pets.All(p=>!p.Bedtime&&p.Life.Observations=="")&&d.Life.LastNight==mark,"six simulated minutes of autonomous activity without learning");
                     StoryPreview();Preview();CheckHouse();CheckResident();CheckQuotas();CheckActivity();CheckCare();
-                    CheckBindings();CheckDiagnostics();CheckCustom();
+                    CheckBindings();CheckDiagnostics();CheckCustom();CheckStarHands();
                     report.AppendLine("PASS  isolated profile, no external API. Assets rendered via Art.Draw");
                     File.WriteAllText("test-result.txt",report.ToString());
                     foreach(string suffix in new[]{"",".bak",".tmp"})File.Delete(Path.Combine(testDir,"home.json"+suffix));

@@ -76,7 +76,6 @@ namespace Nest {
         int speaker=-1,lineIndex,rushIndex;
         double lineEnd,launch;
         List<Pet> players;
-        Pet catching;
         int lastTurn;
         void Say(int id,string words,string sticker=null){
             workVoice=-1;speaker=id;lineEnd=now+2.3+Math.Min(2.5,.11*words.Length);
@@ -86,7 +85,7 @@ namespace Nest {
             ResetPlay();
             foreach(var b in pets)
                 if(b.Act=="pass"||b.Act=="rush"||b.Act=="chat"||b.Act=="duet")b.Stop(now);
-            workVoice=-1;speaker=-1;scene=null;catching=null;players=null;lines=null;
+            workVoice=-1;speaker=-1;scene=null;players=null;lines=null;
             star.Hide();balloon.Hide();
         }
         void Theatre(bool rush){
@@ -128,31 +127,38 @@ namespace Nest {
             if(!Playing)return;
             if(!PlayValid()){CancelScene();return;}
             if(Duet){TickDuet();return;}
-            double progress=(now-launch)/Toss;
-            int k=(int)progress;
-            if(k>=Turns){
-                catching=null;
-                if(now-launch>=Turns*Toss+.78)FinishPlay();
-                return;
-            }
-            if(lastTurn!=k){lastTurn=k;players[k%players.Count].Jump=now;}
-            catching=players[(k+(progress-k>.72?1:0))%players.Count];
+            double progress=Math.Max(0,(now-launch)/Toss);
+            if(progress>=Turns+.78/Toss){FinishPlay();return;}
+            int k=Math.Min((int)progress,Turns-1);
+            int n=players.Count;
+            Pet a=players[k%n],b=players[(k+1)%n];
+            int h=a.BodyHeight;
+            var area=a.WorkArea;
+            pass=new StarToss(k,progress-k,Hand(a),Hand(b),.77f*h,area.Top+.19f*h,n==1?-.20f*h:0);
+            foreach(var p in players)p.Expression="idle";
+            if(pass.Sending)a.Expression="pass_star";
+            if(pass.Receiving)b.Expression="pass_star";
+            if(lastTurn!=k&&!pass.Sending&&progress<Turns){lastTurn=k;a.Jump=now;}
+        }
+        StarToss pass;
+        bool HandRight(Pet p){
+            if(players==null||players.Count<2)return false;
+            // Keep one consistent hand through a three-way catch and return.
+            int previous=(players.IndexOf(p)+players.Count-1)%players.Count;
+            return StarToss.Right(p.Feet.X,players[previous].Feet.X,p.BodyHeight);
+        }
+        PointF Hand(Pet p){
+            return art.StarHand(p.Id,p.Feet.X,p.Feet.Y,p.BodyHeight,HandRight(p));
         }
         void DrawStar(){
-            double progress=(now-launch)/Toss;
-            int k=(int)progress,n=players.Count;
             int h=players[0].BodyHeight;
-            if(k>=Turns){
-                var final=players[0];
-                star.At(art,final.X-h*.36f,final.Y-h*.11f,(int)(h*.18f),0);return;
-            }
-            Pet a=players[k%n],b=players[(k+1)%n];
-            float f=(float)(progress-k);
-            float gap=4*f*(1-f);
-            float x=a.X+(b.X-a.X)*f-(n==1?h*.25f*gap:0);
-            float y=a.Y+(b.Y-a.Y)*f-h*(.61f+gap*.77f);
-            var area=Screen.FromPoint(new Point((int)x,(int)y)).WorkingArea;
-            star.At(art,x,Math.Max(area.Top+.14f*h,y),(int)(h*.23f),progress);
+            var area=players[0].WorkArea;
+            float x=Math.Max(area.Left+.13f*h,Math.Min(area.Right-.13f*h,pass.X));
+            // The last catch settles in the palm instead of teleporting to the feet.
+            float scale=(float)Math.Min(1,(Turns*Toss+.78-(now-launch))/.45);
+            int size=(int)(h*.23f*scale);
+            if(size<2){star.Hide();return;}
+            star.At(art,x,pass.Y,size,pass.Spin);
         }
     }
 }
