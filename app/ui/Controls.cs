@@ -72,7 +72,7 @@ namespace Nest {
             Save();
         }
         void SetVisible(int id,bool visible){
-            shifts[id].Reset();tracks[id].Reset();jobs.Rebase(id);EndHover();
+            ResetActor(id);EndHover();
             CancelScene();
             var p=pets[id];p.Pref.Hidden=!visible;
             if(!visible){p.Stop(now);p.Hide();}
@@ -100,7 +100,7 @@ namespace Nest {
         void Solo(int i,string act) {
             var p=pets[i];
             CancelScene();p.Stop(now);
-            if(!Shown(p)){jobs.Rebase(i);tracks[i].Reset();shifts[i].Reset();}
+            if(!Shown(p))ResetActor(i);
             state.Hidden=false;p.Pref.Hidden=false;
             p.Start(act,now,act=="eat"||act=="personal"?6:act=="work"?16:act=="sit"?30:2);
             if(act=="greet")p.Jump=now;
@@ -245,12 +245,14 @@ namespace Nest {
                 foreach(var other in pets)if(other.Act=="walk")other.Stop(now);
                 Save();
             },state.Roam,!Focused);
+            AddBindings(modes);
             Item(modes,"额度联动",()=>SetLink(!state.LinkQuota),state.LinkQuota);
             Item(modes,"工作状态联动",()=>ToggleActivity(!state.LinkActivity),state.LinkActivity);
             Item(modes,"工作时互相关照",()=>SetCare(!state.WorkCare),state.WorkCare,state.LinkActivity&&state.Social);
             Item(modes,"悬停显示卡片",()=>SetHover(!state.HoverQuota),state.HoverQuota,state.LinkQuota||state.LinkActivity);
             Item(modes,"全屏自动避让",()=>SetAvoid(!state.AvoidFullscreen),state.AvoidFullscreen);
             Item(modes,"鼠标穿透   /   托盘恢复",()=>GhostMode(!state.Ghost),state.Ghost);
+            AppendUtilities(modes);
             list.Add(new ToolStripSeparator());
             Item(list,"召回右下角",Summon);
             Item(list,some?"暂时隐藏":"恢复显示",()=>SetHidden(some));

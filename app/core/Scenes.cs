@@ -12,9 +12,10 @@ namespace Nest {
             internal readonly string Words,Sticker;
             internal readonly string[] Poses={"idle","idle","idle"};
             internal Line(string text){
+                if(text.Length<2||text[0]<'0'||text[0]>'2')throw new FormatException("缺少说话人或台词");
                 string[] parts=text.Split('@');
                 Who=parts[0][0]-'0';Words=parts[0].Substring(1);
-                if(Who<0||Who>=Poses.Length||Words.Length==0||parts.Length>2)
+                if(string.IsNullOrWhiteSpace(Words)||Words.Length>64||Words.Any(char.IsControl)||parts.Length>2)
                     throw new FormatException("无效台词 "+text);
                 Poses[Who]="talk";
                 if(parts.Length==1)return;
@@ -29,9 +30,29 @@ namespace Nest {
                 }
             }
         }
-        readonly Line[][] scripts=Stories("banter"),cheers=Stories("cheers");
-        static Line[][] Stories(string res){
-            return Art.Read(res).Split(new[]{'\n','\r'},StringSplitOptions.RemoveEmptyEntries).Select(s=>s.Trim().Split('|').Select(t=>new Line(t)).ToArray()).ToArray();
+        readonly Line[][] scripts,cheers;
+        static Line[][] ParseStories(string text){
+            var rows=text.Split(new[]{'\n','\r'},StringSplitOptions.RemoveEmptyEntries)
+                .Select(s=>s.Trim()).Where(s=>s.Length!=0).ToArray();
+            if(rows.Length==0||rows.Length>256)throw new FormatException("剧本数量无效");
+            return rows.Select(s=>{
+                if(s.Length>512)throw new FormatException("单段剧本过长");
+                var lines=s.Split('|').Select(t=>new Line(t.Trim())).ToArray();
+                if(lines.Length!=3||lines.Select(t=>t.Who).Distinct().Count()!=3)
+                    throw new FormatException("每段应有三位不同的说话人");
+                return lines;
+            }).ToArray();
+        }
+        static Line[][] Stories(string res,CustomContent pack){
+            string text=pack.Text(res+".txt");
+            if(!string.IsNullOrEmpty(text)){
+                try{
+                    bool append=text.StartsWith("+\n",StringComparison.Ordinal)||text.StartsWith("+\r",StringComparison.Ordinal);
+                    var extra=ParseStories(append?text.Substring(1):text);
+                    return append?ParseStories(Art.Read(res)).Concat(extra).ToArray():extra;
+                }catch(FormatException){} // Ignore an incomplete or malformed optional file.
+            }
+            return ParseStories(Art.Read(res));
         }
         readonly Queue<int> unread=new Queue<int>();
         static readonly string[][] patWords={

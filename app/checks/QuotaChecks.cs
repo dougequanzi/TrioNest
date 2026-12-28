@@ -54,6 +54,10 @@ namespace Nest {
             }
             return s;
         }
+        void CheckHoverPoint(Pet pet,Point pt){
+            if(Runner)HoverAt(pet.Hit(pet.PointToClient(pt))?pet:null,pt);
+            else TrackPointer(pt);
+        }
         void CheckOfflineSpend(){
             // Synthetic dsh exports. The reader never sees the intermediate debit or recharge.
             DateTime day=new DateTime(2025,5,9);
@@ -139,12 +143,12 @@ namespace Nest {
                 Require(WaitForQuotas(hub,1700)&&reads==3,"explicit refresh bypasses cache immediately");
             }
             var d=pets[0];var pt=new Point(d.Feet.X,d.Feet.Y-d.BodyHeight/2);
-            TrackPointer(pt);now+=.45;TrackPointer(pt);
+            CheckHoverPoint(d,pt);now+=.45;CheckHoverPoint(d,pt);
             Require(!tip.Visible&&quotas.Get(0).Data==null,"passing pointer makes no request");
-            now+=.4;TrackPointer(pt);
+            now+=.4;CheckHoverPoint(d,pt);
             Require(WaitForQuotas(quotas,2000)&&tip.Visible&&tip.Ghost&&tip.Handle!=GetForegroundWindow()&&
                  quotas.Get(0).Data.HasValues&&quotas.Get(1).Data==null&&quotas.Get(2).Data==null,"stable hover reads only its own source without activation");
-            TrackPointer(new Point(d.Left+2,d.Top+2));Require(!tip.Visible,"leaving opaque pixels dismisses hover");
+            CheckHoverPoint(d,new Point(d.Left+2,d.Top+2));Require(!tip.Visible,"leaving opaque pixels dismisses hover");
             HoverAt(d,pt);now+=1;HoverAt(d,pt);
             OnDown(d,new MouseEventArgs(MouseButtons.Left,1,0,0,0));
             Require(!tip.Visible&&!AllowHover,"pointer press closes hover before drag");Release(false);
@@ -190,7 +194,7 @@ namespace Nest {
                 LedgerPaint.Mid(g,"工作速览    ·    示例数据",step*.045f,LedgerPaint.Muted,0,0,img.Width,y,true);
                 for(int i=0;i<3;i++){
                     var p=pets[i];var view=quotas.Get(i);
-                    tip.ShowFor(p,view,DateTime.UtcNow,jobs.Get(i),true);
+                    tip.ShowFor(p,i,view,DateTime.UtcNow,jobs.Get(i),true);
                     Require(tip.Visible&&p.Area.Contains(tip.Bounds),"hover stays inside work area "+i);
                     int center=step*i+step/2,bottom=y+(int)(step*1.13);
                     tip.DrawPreview(g,center-tip.DrawSize.Width/2,bottom-tip.DrawSize.Height);

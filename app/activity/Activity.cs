@@ -32,7 +32,8 @@ namespace Nest {
             nextActivity=tick+.16;
             bool open=book!=null&&!book.IsDisposed&&book.Visible;
             for(int i=0;i<3;i++){
-                if(open||(!Focused&&Shown(pets[i])))jobs.Request(i,false);
+                int source=SourceOf(i);
+                if(source>=0&&(open||(!Focused&&Shown(pets[i]))))jobs.Request(source,false);
             }
             ObserveJobs(DateTime.UtcNow);
         }
@@ -41,7 +42,8 @@ namespace Nest {
             observedJobs=jobs.Revision;
             for(int i=0;i<3;i++){
                 var p=pets[i];var t=tracks[i];
-                var s=jobs.Get(i);
+                int source=SourceOf(i);
+                var s=source<0?Offline:jobs.Get(source);
                 if(workVoice==i&&t.Signal!=null&&(s.State!=t.Signal.State||s.Key!=t.Signal.Key))SilenceWork();
                 long before=t.Events;
                 t.Observe(s,now,utc,state.LinkActivity&&!Focused&&!away&&Shown(p));

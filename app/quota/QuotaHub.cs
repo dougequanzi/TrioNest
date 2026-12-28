@@ -71,6 +71,7 @@ namespace Nest {
             internal View Current=new View(null,false);
             internal double Next;
             internal bool Running;
+            internal int Generation;
             internal DateTime? Expected;
         }
         readonly Slot[] slots={new Slot(),new Slot(),new Slot()};
@@ -78,7 +79,6 @@ namespace Nest {
         readonly Func<int,QuotaSnapshot> reader;
         readonly object gate=new object();
         bool enabled,disposed;
-        int generation;
         internal QuotaHub(bool active,Func<int,QuotaSnapshot> provider){
             enabled=active;reader=provider;
         }
@@ -95,12 +95,17 @@ namespace Nest {
         internal void Enable(bool on){
             lock(gate){
                 if(disposed||enabled==on)return;
-                enabled=on;generation++;
+                enabled=on;
                 foreach(var slot in slots){
-                    slot.Current=new View(null,false);slot.Expected=null;slot.Next=0;
+                    Reset(slot);
                 }
             }
         }
+        static void Reset(Slot slot){
+            slot.Generation++;
+            slot.Current=new View(null,false);slot.Expected=null;slot.Next=0;
+        }
+        internal void Forget(int id){lock(gate)Reset(slots[id]);}
         internal void RequestAll(bool force){
             for(int i=0;i<3;i++)Request(i,force);
         }
@@ -122,14 +127,14 @@ namespace Nest {
                 int ticket;
                 lock(gate){
                     if(disposed||!enabled||!slot.Current.Busy){slot.Running=false;return;}
-                    ticket=generation;
+                    ticket=slot.Generation;
                 }
                 QuotaSnapshot value=null;
                 try{value=reader(id);}catch(Exception){ }
                 if(value==null)value=QuotaSnapshot.Missing("读取失败，请稍后重试");
                 lock(gate){
                     if(disposed||!enabled||!slot.Current.Busy){slot.Running=false;return;}
-                    if(generation!=ticket)continue;
+                    if(slot.Generation!=ticket)continue;
                     slot.Running=false;
                     slot.Current=new View(value,false);
                     DateTime utc=DateTime.UtcNow;
@@ -140,7 +145,7 @@ namespace Nest {
             }
         }
         public void Dispose(){
-            lock(gate){disposed=true;enabled=false;generation++;foreach(var s in slots)s.Current=new View(null,false);}
+            lock(gate){disposed=true;enabled=false;foreach(var s in slots)s.Current=new View(null,false);}
         }
     }
 }

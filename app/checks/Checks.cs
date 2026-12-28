@@ -13,6 +13,11 @@ namespace Nest {
     internal sealed partial class Room {
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        // Hosted runners do not own the interactive desktop. Keep the default tests
+        // against WindowFromPoint and exercise Win32 window styles in the runner suite.
+        static readonly bool Runner=Environment.GetCommandLineArgs().Contains("--runner");
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowLong(IntPtr hwnd,int index);
+        static bool TransparentStyle(Pet pet){return (GetWindowLong(pet.Handle,-20)&0x20)!=0;}
         readonly string testDir;
         readonly StringBuilder report=new StringBuilder();
         // Single-display preview fixtures use the first pet's size.
@@ -35,11 +40,13 @@ namespace Nest {
                     Require(pets.All(p=>p.Visible&&p.IsHandleCreated&&p.TopMost&&p.Area.Contains(p.Feet)),"3 visible independent desktop windows, DPI "+pets[0].ScaleFactor);
                     Require(!pets.Any(p=>p.Handle==GetForegroundWindow()),"pets do not grab focus");
                     var probe=new Point(f.Feet.X,f.Feet.Y-h/2);
-                    Require(WindowFromPoint(probe)==f.Handle&&WindowFromPoint(new Point(f.Left+4,f.Top+4))!=f.Handle,"body accepts click, transparent pixels pass through");
+                    if(Runner)Require(!TransparentStyle(f),"runner: pet accepts pointer input by style");
+                    else Require(WindowFromPoint(probe)==f.Handle&&WindowFromPoint(new Point(f.Left+4,f.Top+4))!=f.Handle,"body accepts click, transparent pixels pass through");
                     Require(f.Hit(f.PointToClient(probe))&&!f.Hit(new Point(4,4)),"manifest hit box and per-pixel check");
                     GhostMode(true);break;
                 case 1:
-                    Require(WindowFromPoint(new Point(f.Feet.X,f.Feet.Y-h/2))!=f.Handle,"whole-window mouse passthrough");
+                    if(Runner)Require(TransparentStyle(f),"runner: WS_EX_TRANSPARENT enabled");
+                    else Require(WindowFromPoint(new Point(f.Feet.X,f.Feet.Y-h/2))!=f.Handle,"whole-window mouse passthrough");
                     GhostMode(false);menu.Show(d.Feet);Require(menu.Visible&&menu.Items.Count>=11,"context menu");
                     menu.Close();Summon();Theatre(false);Require(balloon.Visible&&speaker>=0&&lineIndex==1,"conversation");
                     Require(pets[speaker].Pose=="talk"&&pets.Count(p=>p.Pose=="talk")==1,"only speaker talks");break;
@@ -153,6 +160,7 @@ namespace Nest {
                     }
                     Require(pets.All(p=>!p.Bedtime&&p.Life.Observations=="")&&d.Life.LastNight==mark,"six simulated minutes of autonomous activity without learning");
                     StoryPreview();Preview();CheckHouse();CheckResident();CheckQuotas();CheckActivity();CheckCare();
+                    CheckBindings();CheckDiagnostics();CheckCustom();
                     report.AppendLine("PASS  isolated profile, no external API. Assets rendered via Art.Draw");
                     File.WriteAllText("test-result.txt",report.ToString());
                     foreach(string suffix in new[]{"",".bak",".tmp"})File.Delete(Path.Combine(testDir,"home.json"+suffix));

@@ -11,6 +11,8 @@
 | [quota](quota) | 额度、余额、账本和缓存 |
 | [checks](checks) | 隔离自测与示例截图，输出保存在未跟踪的 `checks/artifacts/` |
 
+[v2.6 的绑定、诊断和构建说明](../docs/v2.6-开源与定制.md) · [外置台词和立绘](../docs/自定义素材.md)
+
 ## 验证改动
 
 ```powershell

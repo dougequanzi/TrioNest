@@ -2,7 +2,8 @@
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
     [string]$OutputDir = $Root,
     [switch]$Test,
-    [switch]$Package
+    [switch]$Package,
+    [switch]$Runner
 )
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -11,7 +12,7 @@ if(!(Test-Path -LiteralPath $compiler)) {
 }
 $Root=(Resolve-Path -LiteralPath $Root).Path
 $OutputDir=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
-if($Package){$Test=$true}
+if($Package -or $Runner){$Test=$true}
 $project=Split-Path -Parent $PSScriptRoot
 $assets=Join-Path $Root 'assets_v2'
 $manifestPath=Join-Path $assets 'skin_manifest.json'
@@ -63,7 +64,8 @@ try {
 }
 if(!$Test){return}
 # A fresh directory and isolated profile prevent an earlier success report from passing this build.
-$proc=Start-Process -FilePath $exe -ArgumentList '--test' -WorkingDirectory $run -PassThru -Wait -WindowStyle Hidden
+$testArgs=if($Runner){'--test --runner'}else{'--test'}
+$proc=Start-Process -FilePath $exe -ArgumentList $testArgs -WorkingDirectory $run -PassThru -Wait -WindowStyle Hidden
 $report=Join-Path $run 'test-result.txt'
 if($proc.ExitCode -ne 0 -or !(Test-Path -LiteralPath $report)){
     if(Test-Path -LiteralPath $report){Get-Content -LiteralPath $report -Encoding UTF8 -First 4}
@@ -89,7 +91,8 @@ if(Test-Path -LiteralPath $zip){$zip=Join-Path $release ("三小只同居屋-试
 $pending=Join-Path $run 'package.zip'
 $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 $info=Join-Path $run '版本信息.txt'
-@("三小只同居屋  v$version  试住版","已通过 $passed 项隔离自测。24 小时常驻验收需独立进行。","程序 SHA-256  $hash") | Set-Content -LiteralPath $info -Encoding UTF8
+$suite=if($Runner){'Runner 隔离自测（不含物理桌面命中）'}else{'桌面隔离自测'}
+@("三小只同居屋  v$version  试住版","已通过 $passed 项$suite。24 小时常驻验收需独立进行。","程序 SHA-256  $hash") | Set-Content -LiteralPath $info -Encoding UTF8
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $packageFiles=@($exe,$usage,$info,(Join-Path $project 'LICENSE'),(Join-Path $project 'ASSETS-LICENSE.md'))
@@ -116,4 +119,6 @@ try{
 }finally{$check.Dispose()}
 [IO.File]::Copy($pending,$zip,$false)
 if((Get-FileHash -LiteralPath $zip).Hash -ne (Get-FileHash -LiteralPath $pending).Hash){throw 'Package changed during copy'}
+$digest=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText("$zip.sha256",("$digest  "+[IO.Path]::GetFileName($zip)+"`n"),[Text.UTF8Encoding]::new($false))
 "Verified package: $zip"

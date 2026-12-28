@@ -15,7 +15,7 @@ namespace Nest {
         void OpenBook(){
             EndHover();
             if(book==null||book.IsDisposed){
-                book=new WorkBook(art,quotas,jobs,SetLink,ToggleActivity,()=>state.WorkCare,()=>state.Social&&!Focused&&!state.Ghost,SetCare,CareCaption,OpenStudio,delegate{book.Hide();Notebook();},testing);
+                book=new WorkBook(art,quotas,jobs,state.Sources,SetLink,ToggleActivity,()=>state.WorkCare,()=>state.Social&&!Focused&&!state.Ghost,SetCare,CareCaption,OpenStudio,delegate{book.Hide();Notebook();},testing);
                 var a=Screen.FromPoint(Cursor.Position).WorkingArea;
                 book.Location=new Point(a.Left+Math.Max(0,(a.Width-book.Width)/2),a.Top+Math.Max(0,(a.Height-book.Height)/2));
                 book.Icon=icon;book.TopMost=true;
@@ -40,7 +40,7 @@ namespace Nest {
                 !InStudio&&!menu.Visible&&grabbed==null&&speaker<0&&(book==null||!book.Visible);
         }}
         void HoverAt(Pet target,Point cursor){
-            if(!AllowHover||target==null||!Shown(target)||!target.Visible||target.Held){
+            if(!AllowHover||target==null||SourceOf(target.Id)<0||!Shown(target)||!target.Visible||target.Held){
                 if(hovered!=null||tip.Visible)EndHover();
                 return;
             }
@@ -51,8 +51,9 @@ namespace Nest {
                 hoverPoint=cursor;sinceHover=now;
             }
             if(now-sinceHover<.65)return;
-            quotas.Request(target.Id,false);
-            tip.ShowFor(target,quotas.Get(target.Id),DateTime.UtcNow,jobs.Enabled?jobs.Get(target.Id):null,quotas.Enabled);
+            int source=SourceOf(target.Id);
+            quotas.Request(source,false);
+            tip.ShowFor(target,source,quotas.Get(source),DateTime.UtcNow,jobs.Enabled?jobs.Get(source):null,quotas.Enabled);
         }
         void WorkTick(double tick){
             if(tick<nextWorkCheck)return;

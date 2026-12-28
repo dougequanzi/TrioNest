@@ -7,6 +7,7 @@ using System.Drawing.Text;
 using System.IO;
 using System.Reflection;
 using System.Web.Script.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Nest
 {
@@ -78,6 +79,7 @@ namespace Nest
         // These property names mirror assets_v2/skin_manifest.json (v0.2).
         private sealed class Manifest
         {
+            public string schema_version { get; set; }
             public Spec canvas_spec { get; set; }
             public Dictionary<string, Character> characters { get; set; }
             public Frame[] props { get; set; }
@@ -85,6 +87,8 @@ namespace Nest
 
         private sealed class Spec
         {
+            public int character_canvas_px { get; set; }
+            public int prop_canvas_px { get; set; }
             public int character_reference_height_px { get; set; }
             public int character_baseline_y { get; set; }
         }
@@ -103,6 +107,8 @@ namespace Nest
         {
             public string id { get; set; }
             public string file { get; set; }
+            public int canvas_w { get; set; }
+            public int canvas_h { get; set; }
             public int bbox_x { get; set; }
             public int bbox_y { get; set; }
             public int bbox_w { get; set; }
@@ -121,9 +127,34 @@ namespace Nest
 
             // Decode only on first use. Keep a cropped, premultiplied copy, with
             // padding for bicubic interpolation. The resource stream can then close.
-            private void Load()
+            private void Load(CustomContent pack)
             {
-                using (var stream = Asset(file))
+                byte[] png = pack.Png(file, canvas_w);
+                if (png != null)
+                {
+                    try
+                    {
+                        using (var stream = new MemoryStream(png, false)) Decode(stream);
+                        if (HasInk()) return;
+                        Dispose();
+                    }
+                    catch (Exception) { Dispose(); } // Invalid PNGs may also cause GDI+ OutOfMemoryException.
+                }
+                using (var stream = Asset(file)) Decode(stream);
+            }
+
+            // An invisible custom idle sprite would make it impossible to grab the pet.
+            private bool HasInk()
+            {
+                var area = Rectangle.Intersect(extent, new Rectangle(hit_x, hit_y, hit_w, hit_h));
+                for (int y = area.Top; y < area.Bottom; y += 2)
+                    for (int x = area.Left; x < area.Right; x += 2)
+                        if (image.GetPixel(x - extent.X, y - extent.Y).A >= 128) return true;
+                return false;
+            }
+
+            private void Decode(Stream stream)
+            {
                 using (var src = new Bitmap(stream))
                 {
                     extent = new Rectangle(bbox_x, bbox_y, bbox_w, bbox_h);
@@ -143,9 +174,9 @@ namespace Nest
                 }
             }
 
-            internal void Paint(Graphics g, float left, float top, float scale)
+            internal void Paint(CustomContent pack, Graphics g, float left, float top, float scale)
             {
-                if (image == null) Load();
+                if (image == null) Load(pack);
                 g.DrawImage(image, new RectangleF(left + extent.X * scale, top + extent.Y * scale,
                     extent.Width * scale, extent.Height * scale), new RectangleF(0, 0, extent.Width, extent.Height), GraphicsUnit.Pixel);
             }
@@ -156,6 +187,7 @@ namespace Nest
             }
         }
 
+        private readonly CustomContent pack;
         private readonly Spec spec;
         private readonly Character[] actors = new Character[Keys.Length];
         private readonly Dictionary<string, Frame> items = new Dictionary<string, Frame>();
@@ -166,9 +198,69 @@ namespace Nest
             return p > 0 && int.TryParse(id.Substring(0, p), out n) ? id.Substring(p + 1) : id;
         }
 
-        internal Art()
+        private static bool InBounds(int start, int length, int side)
         {
-            var m = new JavaScriptSerializer().Deserialize<Manifest>(Read("skin_manifest.json"));
+            return start >= 0 && length > 0 && length <= side && start <= side - length;
+        }
+
+        // The built-in manifest is also the allowlist for all IDs and relative asset paths.
+        private static bool ValidFrames(Frame[] frames, Frame[] original)
+        {
+            if (frames == null || frames.Length != original.Length) return false;
+            for (int i = 0; i < frames.Length; i++)
+            {
+                Frame f = frames[i], basis = original[i];
+                int side = basis.canvas_w;
+                if (f == null || f.id != basis.id || f.file != basis.file ||
+                    f.canvas_w != side || f.canvas_h != side ||
+                    !InBounds(f.bbox_x, f.bbox_w, side) || !InBounds(f.bbox_y, f.bbox_h, side) ||
+                    !InBounds(f.hit_x, f.hit_w, side) || !InBounds(f.hit_y, f.hit_h, side) ||
+                    !InBounds(f.anchor_x, 1, side) || !InBounds(f.bubble_anchor_x, 1, side) ||
+                    !InBounds(f.bubble_anchor_y, 1, side)) return false;
+            }
+            return true;
+        }
+
+        private static Manifest Skin(CustomContent pack)
+        {
+            var json = new JavaScriptSerializer { RecursionLimit = 16 };
+            Manifest basis = json.Deserialize<Manifest>(Read("skin_manifest.json"));
+            string text = pack.Text("skin_manifest.json");
+            if (string.IsNullOrEmpty(text)) return basis;
+            try
+            {
+                Manifest m = json.Deserialize<Manifest>(text);
+                if (m == null || m.schema_version != basis.schema_version || m.canvas_spec == null ||
+                    m.canvas_spec.character_canvas_px != basis.canvas_spec.character_canvas_px ||
+                    m.canvas_spec.prop_canvas_px != basis.canvas_spec.prop_canvas_px ||
+                    m.canvas_spec.character_baseline_y != basis.canvas_spec.character_baseline_y ||
+                    m.canvas_spec.character_reference_height_px != basis.canvas_spec.character_reference_height_px ||
+                    m.characters == null || m.characters.Count != Keys.Length || !ValidFrames(m.props, basis.props))
+                    return basis;
+                foreach (string key in Keys)
+                {
+                    Character actor;
+                    if (!m.characters.TryGetValue(key, out actor) || actor == null ||
+                        !Regex.IsMatch(actor.name ?? "", @"\A[\p{L}\p{Nd}]{1,3}\z") ||
+                        !Regex.IsMatch(actor.accent_color ?? "", @"\A#[0-9a-fA-F]{6}\z") ||
+                        !ValidFrames(actor.poses, basis.characters[key].poses)) return basis;
+                    foreach (Frame f in actor.poses)
+                    {
+                        var hit = new Rectangle(f.hit_x, f.hit_y, f.hit_w, f.hit_h);
+                        if (f.bbox_y >= m.canvas_spec.character_baseline_y ||
+                            !hit.IntersectsWith(new Rectangle(f.bbox_x, f.bbox_y, f.bbox_w, f.bbox_h))) return basis;
+                    }
+                    actor.fallbacks = basis.characters[key].fallbacks;
+                }
+                return m;
+            }
+            catch (Exception) { return basis; }
+        }
+
+        internal Art(CustomContent pack)
+        {
+            this.pack = pack;
+            var m = Skin(pack);
             spec = m.canvas_spec;
             if (spec.character_reference_height_px <= 0) throw new InvalidDataException("素材基准高度无效");
             var available = new HashSet<string>(Assembly.GetExecutingAssembly().GetManifestResourceNames());
@@ -234,7 +326,7 @@ namespace Nest
             float s = h / spec.character_reference_height_px;
             // All caller coordinates denote feet, including drag and sit. Their
             // special manifest anchors describe the grab point and seat, not feet.
-            frame.Paint(g, x - frame.anchor_x * s, y - spec.character_baseline_y * s, s);
+            frame.Paint(pack, g, x - frame.anchor_x * s, y - spec.character_baseline_y * s, s);
             if (actors[id].ByName.ContainsKey(pose)) return;
             if (pose == "work_1" || pose == "work_2" || pose == "rush_cheer")
             {
@@ -253,7 +345,7 @@ namespace Nest
             Frame f;
             if (!items.TryGetValue(key, out f)) return;
             float s = size / Math.Max(f.bbox_w, f.bbox_h);
-            f.Paint(g, x - (f.bbox_x + .5f * f.bbox_w) * s, y - (f.bbox_y + .5f * f.bbox_h) * s, s);
+            f.Paint(pack, g, x - (f.bbox_x + .5f * f.bbox_w) * s, y - (f.bbox_y + .5f * f.bbox_h) * s, s);
         }
 
         internal void SelfTest()

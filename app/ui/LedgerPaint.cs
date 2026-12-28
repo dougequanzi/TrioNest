@@ -67,7 +67,7 @@ namespace Nest {
             if(!string.IsNullOrWhiteSpace(s.Notice))return s.Notice;
             return id==0?"仅含 Codex 用量":id==1?"按本地日期统计":"最近更新的账号快照";
         }
-        internal static void Card(Graphics g,Art art,int id,int x,QuotaHub.View view,bool enabled,int page,DateTime utc,WorkSignal job){
+        internal static void Card(Graphics g,Art art,int id,int service,int x,QuotaHub.View view,bool enabled,int page,DateTime utc,WorkSignal job){
             var s=view.Data;
             var accent=Art.Accent[id];
             Fill(g,Color.FromArgb(230,233,245),x,77,282,566,34);
@@ -87,10 +87,10 @@ namespace Nest {
             art.Draw(g,id,portrait,x+69,186,103);
             if(state==JobState.Failed)art.Prop(g,"prop_question",x+29,108,24);
             Label(g,Art.Names[id],21,Ink,x+133,91,134,33,true);
-            Label(g,QuotaText.Services[id],14,accent,x+133,123,139,25,true);
+            Label(g,QuotaText.Services[service],14,accent,x+133,123,139,25,true);
             WorkArt.Chip(g,id,state,x+135,156,90,false,job==null);
             WorkArt.Detail(g,id,job,utc,x+15,197,252);
-            Label(g,id==1?"账户用量":"剩余额度",13.5f,Muted,x+17,264,154,29,true);
+            Label(g,service==1?"账户用量":"剩余额度",13.5f,Muted,x+17,264,154,29,true);
             Badge(g,enabled?QuotaText.Status(s,view.Busy,utc):"已关闭",x+185,267,78);
             var frame=g.Save();g.TranslateTransform(0,96);
             Fill(g,Track,x+19,202,244,1,1);
@@ -99,17 +99,17 @@ namespace Nest {
                 Mid(g,!enabled?"额度联动已关闭":view.Busy?"正在读取…":"等待数据",17,Ink,x+9,346,264,31,true);
                 string help=!enabled?"可在右上角开启":view.Busy?"其他室友照常活动":s!=null&&!String.IsNullOrEmpty(s.Error)?s.Error:"打开来源后再刷新";
                 Mid(g,help,13,Muted,x+8,386,266,27);
-            }else if(id==1){
+            }else if(service==1){
                 Wallet(g,s,x+19,utc,accent);
             }else{
                 var list=s.Windows.Skip(page*4).Take(4).ToArray();
-                if(list.Length==1)Ring(g,id,list[0],x,utc,accent);
+                if(list.Length==1)Ring(g,service,list[0],x,utc,accent);
                 else for(int k=0;k<list.Length;k++){
                     var w=list[k];bool roomy=list.Length<=2;
                     int dy=roomy?122:list.Length==3?81:63;
                     float top=roomy?223+k*dy:211+k*dy;
                     Color tone=w.Group=="Claude"?Color.FromArgb(186,98,40):accent;
-                    Label(g,QuotaText.Title(w,id),roomy?15:13,Ink,x+18,top,164,23,true);
+                    Label(g,QuotaText.Title(w,service),roomy?15:13,Ink,x+18,top,164,23,true);
                     Right(g,QuotaText.Percent(w,utc),roomy?19:15,w.Expired(utc)?Alert:tone,x+175,top,90,23,true);
                     Meter(g,w,utc,tone,x+20,top+(roomy?34:27),242,roomy?8:5);
                     Label(g,QuotaText.Left(w,utc),12,Muted,x+18,top+(roomy?47:33),248,21);
@@ -118,10 +118,10 @@ namespace Nest {
                 }
             }
             Fill(g,Track,x+19,468,244,1,1);
-            string source=s==null||String.IsNullOrWhiteSpace(s.Source)?QuotaText.Sources[id]:s.Source;
+            string source=s==null||String.IsNullOrWhiteSpace(s.Source)?QuotaText.Sources[service]:s.Source;
             Label(g,source,12.3f,Ink,x+17,478,147,25,true);
             Right(g,s==null||!enabled?"—":QuotaText.Stamp(s,utc),12.3f,Muted,x+155,478,110,25);
-            string caption=s!=null&&s.HasValues&&enabled?Hint(id,s,utc):enabled?"仅在查看时读取":"未读取额度";
+            string caption=s!=null&&s.HasValues&&enabled?Hint(service,s,utc):enabled?"仅在查看时读取":"未读取额度";
             Label(g,caption,12,Muted,x+17,503,s!=null&&s.Windows.Count>4?173:249,23);
             g.Restore(frame);
         }

@@ -12,7 +12,7 @@ using Timer=System.Windows.Forms.Timer;
 
 [assembly:AssemblyTitle("三小只同居屋  室友相伴")]
 [assembly:AssemblyProduct("三小只同居屋")]
-[assembly:AssemblyVersion("2.5.2.0")]
+[assembly:AssemblyVersion("2.6.0.0")]
 namespace Nest {
     internal static class Program {
         [STAThread] static int Main(string[] args){
@@ -20,6 +20,7 @@ namespace Nest {
             if(args.Contains("--quota-check"))return Room.VerifyQuotaSources();
             bool test=args.Contains("--test");
             try{
+                if(!test)Diagnostics.WatchUnhandled();
                 DisplayDpi.Initialize();
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
                 Application.EnableVisualStyles();
@@ -35,14 +36,14 @@ namespace Nest {
                 return 0;
             }catch(Exception ex){
                 if(test)File.WriteAllText("test-result.txt","FAIL\n"+ex);
-                else MessageBox.Show("试住版遇到了问题。\n"+ex.Message,"三小只同居屋",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                else Diagnostics.ReportCrash(ex);
                 return 1;
             }
         }
     }
 
     internal sealed partial class Room : ApplicationContext {
-        readonly Art art=new Art();
+        readonly Art art;
         readonly Star star=new Star();
         readonly Balloon balloon;
         readonly Pet[] pets;
@@ -68,6 +69,9 @@ namespace Nest {
         internal Room(EventWaitHandle signal,string home,bool test){
             testing=test;summon=signal;testDir=home;
             rng=test?new Random(4546):new Random();
+            var pack=new CustomContent(home);
+            art=new Art(pack);
+            scripts=Stories("banter",pack);cheers=Stories("cheers",pack);
             balloon=new Balloon(art);
             store=new Store(home);state=store.Load();
             quotas=new QuotaHub(state.LinkQuota,test?(Func<int,QuotaSnapshot>)QuotaExample:QuotaHub.Read);

@@ -100,6 +100,21 @@ namespace Nest {
         public bool HoverQuota { get; set; }
         public bool Hidden { get; set; }
         public Member[] Pets { get; set; }
+        // Missing in older saves = original mapping. Invalid or duplicate entries stay offline.
+        int[] sources={0,1,2};
+        public int[] Sources {
+            get{return sources;}
+            set{
+                var next=new[]{-1,-1,-1};
+                if(value!=null&&value.Length==next.Length){
+                    for(int i=0;i<next.Length;i++){
+                        int source=value[i];
+                        if(source>=0&&source<3&&Array.IndexOf(next,source)<0)next[i]=source;
+                    }
+                }
+                sources=next;
+            }
+        }
         public Profile() {
             SizeIndex=1; Roam=Social=AvoidFullscreen=WorkCare=LinkActivity=LinkQuota=HoverQuota=true;
             Pets=new []{new Member(),new Member(),new Member()};
