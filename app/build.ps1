@@ -92,16 +92,22 @@ $info=Join-Path $run '版本信息.txt'
 @("三小只同居屋  v$version  试住版","已通过 $passed 项隔离自测。24 小时常驻验收需独立进行。","程序 SHA-256  $hash") | Set-Content -LiteralPath $info -Encoding UTF8
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+$packageFiles=@($exe,$usage,$info,(Join-Path $project 'LICENSE'),(Join-Path $project 'ASSETS-LICENSE.md'))
+foreach($file in $packageFiles){
+    if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0){
+        throw ("Missing or empty package input: {0}" -f [IO.Path]::GetFileName($file))
+    }
+}
 $pkg=[IO.Compression.ZipFile]::Open($pending,[IO.Compression.ZipArchiveMode]::Create,[Text.Encoding]::UTF8)
 try{
-    foreach($file in @($exe,$usage,$info)){
+    foreach($file in $packageFiles){
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($pkg,$file,[IO.Path]::GetFileName($file))
     }
 }finally{$pkg.Dispose()}
 $check=[IO.Compression.ZipFile]::OpenRead($pending)
 try{
-    if($check.Entries.Count -ne 3){throw 'Unexpected release contents'}
-    foreach($file in @($exe,$usage,$info)){
+    if($check.Entries.Count -ne $packageFiles.Count){throw 'Unexpected release contents'}
+    foreach($file in $packageFiles){
         $stream=$check.GetEntry([IO.Path]::GetFileName($file)).Open()
         try{
             if((Get-FileHash -InputStream $stream).Hash -ne (Get-FileHash -LiteralPath $file).Hash){throw 'Package verification failed'}
