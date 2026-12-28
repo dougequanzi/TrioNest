@@ -1,0 +1,74 @@
+﻿using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace Nest {
+    internal sealed partial class Room {
+        readonly QuotaHub quotas;
+        readonly QuotaTip tip=new QuotaTip();
+        WorkBook book;
+        Pet hovered;
+        Point hoverPoint;
+        double sinceHover,nextWorkCheck;
+        bool restoreBook;
+
+        void OpenBook(){
+            EndHover();
+            if(book==null||book.IsDisposed){
+                book=new WorkBook(art,quotas,jobs,SetLink,ToggleActivity,()=>state.WorkCare,()=>state.Social&&!Focused&&!state.Ghost,SetCare,CareCaption,OpenStudio,delegate{book.Hide();Notebook();},testing);
+                var a=Screen.FromPoint(Cursor.Position).WorkingArea;
+                book.Location=new Point(a.Left+Math.Max(0,(a.Width-book.Width)/2),a.Top+Math.Max(0,(a.Height-book.Height)/2));
+                book.Icon=icon;book.TopMost=true;
+            }
+            if(journal!=null&&!journal.IsDisposed&&journal.Visible)journal.Hide();
+            if(!book.Visible)book.Show();
+            book.Pulse(true);book.Activate();
+        }
+        void SetLink(bool on){
+            state.LinkQuota=on;quotas.Enable(on);EndHover();
+            if(book!=null&&!book.IsDisposed&&book.Visible)book.Pulse(true);
+            Save();
+        }
+        void SetHover(bool on){
+            state.HoverQuota=on;EndHover();Save();
+        }
+        void EndHover(){
+            hovered=null;tip.Clear();
+        }
+        bool AllowHover {get{
+            return !Focused&&!away&&!state.Hidden&&!state.Ghost&&(state.LinkQuota||state.LinkActivity)&&state.HoverQuota&&
+                !InStudio&&!menu.Visible&&grabbed==null&&speaker<0&&(book==null||!book.Visible);
+        }}
+        void HoverAt(Pet target,Point cursor){
+            if(!AllowHover||target==null||!Shown(target)||!target.Visible||target.Held){
+                if(hovered!=null||tip.Visible)EndHover();
+                return;
+            }
+            if(hovered!=target){
+                EndHover();hovered=target;sinceHover=now;hoverPoint=cursor;return;
+            }
+            if(!tip.Visible&&Math.Abs(hoverPoint.X-cursor.X)+Math.Abs(hoverPoint.Y-cursor.Y)>6*target.ScaleFactor){
+                hoverPoint=cursor;sinceHover=now;
+            }
+            if(now-sinceHover<.65)return;
+            quotas.Request(target.Id,false);
+            tip.ShowFor(target,quotas.Get(target.Id),DateTime.UtcNow,jobs.Enabled?jobs.Get(target.Id):null,quotas.Enabled);
+        }
+        void WorkTick(double tick){
+            if(tick<nextWorkCheck)return;
+            nextWorkCheck=tick+.095;
+            if(book!=null&&!book.IsDisposed&&book.Visible)book.Pulse(false);
+            if(!AllowHover){if(hovered!=null)EndHover();return;}
+            TrackPointer(Cursor.Position);
+        }
+        void TrackPointer(Point pt){
+            Pet target=null;
+            foreach(var p in pets){
+                if(!Shown(p)||!p.Visible||Math.Abs(p.X-pt.X)>p.BodyHeight||
+                   pt.Y>p.Y+.15*p.BodyHeight||pt.Y<p.Y-1.45*p.BodyHeight)continue;
+                if(WindowFromPoint(pt)==p.Handle&&p.Hit(p.PointToClient(pt))){target=p;break;}
+            }
+            HoverAt(target,pt);
+        }
+    }
+}

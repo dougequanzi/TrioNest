@@ -1,0 +1,23 @@
+# TrioNest 开发说明
+
+先在[项目根目录](../README.md)运行构建脚本。Windows 自带的 .NET Framework C# 编译器直接编译各模块，并读取 `assets_v2/skin_manifest.json` 指定的图像。
+
+| 路径 | 内容 |
+| --- | --- |
+| [Program.cs](Program.cs) | 入口、桌面窗口、时钟、拖拽和动作调度 |
+| [core](core) | 需求、作息、习惯、传星星及工作关照 |
+| [ui](ui) | 角色窗口、气泡、图鉴、手账和互动彩排 |
+| [activity](activity) | 三路本机工作记录的读取和多会话判断 |
+| [quota](quota) | 额度、余额、账本和缓存 |
+| [checks](checks) | 隔离自测与示例截图，输出保存在未跟踪的 `checks/artifacts/` |
+
+## 验证改动
+
+```powershell
+.\app\build.ps1 -Test
+.\app\build.ps1 -Test -Package
+```
+
+自测会短暂创建测试窗口，请在已解锁的 Windows 图形桌面运行。自测使用临时档案和模拟工作数据，不需要真实账号。带 `-Package` 时，测试和校验均通过才会在 `发布/` 下生成 ZIP，已有同名文件会保留。
+
+修改适配器时请补充合成样本，不要提交真实会话、账号、快照或存档。需要手动核验本机来源时，参见[数据源适配说明](../docs/数据源适配变更备忘.md)。长期运行指标请参见[常驻资源验收](../docs/常驻资源验收.md)。
