@@ -31,8 +31,12 @@ namespace Nest {
             return h.Friends.Days.Count+h.Rest.Days.Count+h.Stars.Days.Count==0&&!p.Life.Observations.Contains("1")&&!p.Life.Waiting;
         }
         void Settle(Pet p,bool click){
-            grabbed=p;origin=press=p.Feet;
-            Drag(new Point(origin.X+8,origin.Y+12));Release(click);
+            // Repeat a vertical drag from the body. A horizontal offset per day
+            // can cross a third of the display, and the cursor must stay on it.
+            grabbed=p;origin=p.Feet;
+            press=new Point(origin.X,origin.Y-p.BodyHeight/2);
+            Drag(new Point(press.X,press.Y+(int)Math.Ceiling(8*p.ScaleFactor)));
+            Release(click);
         }
         void CheckHouse(){
             var d=pets[0];var f=pets[1];var c=pets[2];
@@ -118,7 +122,8 @@ namespace Nest {
             }
             var memory=store.Load().Pets;
             Require(memory.All(m=>m.Life.Stage==2)&&memory[2].Habits.StarBias==1&&memory[2].Habits.FriendBias(1)==1&&memory[1].Habits.FriendBias(2)==0,"five dates, asymmetric named invitations, reload");
-            Require(memory[0].Habits.RestZone(Display(d))==Zone(d)&&memory[0].Habits.StarBias==0,"rest area specific to actor and display");
+            Require(memory[0].Habits.RestBias==1&&memory[0].Habits.RestZone(Display(d))==Zone(d)&&
+                memory[0].Habits.StarBias==0,"five consistent rest choices specific to actor and display");
             cooling.Clear();lastKind=null;lastPair=-1;
             Require(Invitations().First(x=>x.Kind=="pass"&&x.From==c&&x.To==f).Weight>initial*3,"learned play and companion affect later scores");
             ShowLearned();
