@@ -11,7 +11,6 @@ using System.Text;
 
 namespace Nest {
     internal sealed partial class Room {
-        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         // Hosted runners do not own the interactive desktop. Keep the default tests
         // against WindowFromPoint and exercise Win32 window styles in the runner suite.
@@ -169,10 +168,13 @@ namespace Nest {
                     StoryPreview();Preview();CheckHouse();CheckResident();CheckQuotas();CheckActivity();CheckCare();
                     CheckBindings();CheckDiagnostics();CheckCustom();CheckArtCache();CheckEmotions();CheckStarHands();
                     CheckWatchFeatures();CheckWatchWindow();CheckWatchLife();CheckWatchControl();CheckWatchPanel();CheckWatchBreath();
+                    HousePositionChecks();IndoorLifeChecks();CheckHomeDoor();
+                    CheckParlorLayout();CheckParlor();CheckRoomDrag();CheckHomeBoard();CheckIndoorVisits();CheckRoomDays();CheckHouseGuard();CheckLegacyHome();
+                    if(Environment.GetCommandLineArgs().Contains("--parlor-bench"))CheckParlorBench();
                     if(Environment.GetCommandLineArgs().Contains("--watch-test"))CheckWatchCapture();
                     report.AppendLine("PASS  isolated profile, no external API. Assets rendered via Art.Draw");
                     File.WriteAllText("test-result.txt",report.ToString());
-                    foreach(string suffix in new[]{"",".bak",".tmp"})File.Delete(Path.Combine(testDir,"home.json"+suffix));
+                    foreach(string suffix in new[]{"",".bak",".tmp",Store.RollbackSuffix})File.Delete(Path.Combine(testDir,"home.json"+suffix));
                     Directory.Delete(testDir,false);
                     ExitThread();break;
             }

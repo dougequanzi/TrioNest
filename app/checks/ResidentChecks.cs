@@ -40,7 +40,7 @@ namespace Nest {
             Summon();foreach(var p in pets)p.Stop(now);
             current=2;BuildMenu();
             var prefs=menu.Items.OfType<ToolStripMenuItem>().First(x=>x.Text=="偏好设置");
-            Require(menu.Items.OfType<ToolStripMenuItem>().Count()==13&&menu.Items.OfType<ToolStripMenuItem>().Any(x=>x.Text=="陪看观察面板")&&
+            Require(menu.Items.OfType<ToolStripMenuItem>().Count()==14&&menu.Items.OfType<ToolStripMenuItem>().Any(x=>x.Text.StartsWith("同居屋"))&&menu.Items.OfType<ToolStripMenuItem>().Any(x=>x.Text=="陪看观察面板")&&
                 menu.Items.OfType<ToolStripMenuItem>().Any(x=>x.Text.StartsWith("陪我一起看"))&&prefs.DropDownItems.OfType<ToolStripMenuItem>()
                 .Any(x=>x.Text=="全屏自动避让"&&x.Checked),"short menu, fullscreen enabled by default");
             var full=prefs.DropDownItems.OfType<ToolStripMenuItem>().First(x=>x.Text=="全屏自动避让");

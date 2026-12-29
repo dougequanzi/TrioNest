@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Linq;
 using System.Web.Script.Serialization;
+using Map = System.Collections.Generic.Dictionary<string,object>;
 
 namespace Nest {
     public enum Mode { Quiet, Playful, Focus }
@@ -11,7 +12,14 @@ namespace Nest {
         public int X { get; set; }
         public int Y { get; set; }
         public bool Placed { get; set; }
+        // Keep X/Y readable by older releases. The point occupies one pixel
+        // of the monitor work area, independent of the current sprite size.
+        HousePosition desktop=new HousePosition();
+        public HousePosition Desktop {get{return desktop;}set{desktop=value??new HousePosition();}}
         public bool Hidden { get; set; }
+        public bool Inside { get; set; }
+        int seat=-1;
+        public int Seat {get{return seat;}set{seat=RoomSeats.Valid(value)?value:-1;}}
         public bool Pinned { get; set; }
         public bool Paused { get; set; }
         public Life Life { get; set; }
@@ -99,6 +107,14 @@ namespace Nest {
         public bool WorkCare { get; set; }
         public bool HoverQuota { get; set; }
         public bool Hidden { get; set; }
+        public bool HouseOnTop { get; set; }
+        public bool HouseHidden { get; set; }
+        public bool ParlorOpen { get; set; }
+        HousePosition house=new HousePosition();
+        public HousePosition House {
+            get{return house;}
+            set{house=value??new HousePosition();}
+        }
         public Member[] Pets { get; set; }
         // Missing in older saves = original mapping. Invalid or duplicate entries stay offline.
         int[] sources={0,1,2};
@@ -116,20 +132,40 @@ namespace Nest {
             }
         }
         public Profile() {
-            SizeIndex=1; Roam=Social=AvoidFullscreen=WorkCare=LinkActivity=LinkQuota=HoverQuota=true;
+            SizeIndex=1; HouseOnTop=Roam=Social=AvoidFullscreen=WorkCare=LinkActivity=LinkQuota=HoverQuota=true;
             Pets=new []{new Member(),new Member(),new Member()};
         }
     }
 
     internal sealed class Store {
+        internal const string RollbackSuffix=".pre-2.9.bak";
         readonly string path;
         readonly JavaScriptSerializer serializer=new JavaScriptSerializer();
         internal string Error;
         internal Store(string dir){path=Path.Combine(dir,"home.json");}
-        Profile Read(string source){
+        Profile Read(string source,out bool legacy){
+            legacy=false;
             if(!File.Exists(source))return null;
             try{
-                var p=serializer.Deserialize<Profile>(File.ReadAllText(source,Encoding.UTF8));
+                var data=serializer.DeserializeObject(File.ReadAllText(source,Encoding.UTF8)) as Map;
+                if(data==null)return null;
+                // A damaged house setting must not discard a valid notebook.
+                object raw;
+                legacy=!data.TryGetValue("House",out raw)&&!data.ContainsKey("HouseHidden");
+                data["House"]=HousePosition.FromJson(raw as Map);
+                if(data.TryGetValue("ParlorOpen",out raw)&&!(raw is bool))data.Remove("ParlorOpen");
+                if(data.TryGetValue("HouseOnTop",out raw)&&!(raw is bool))data.Remove("HouseOnTop");
+                if(data.TryGetValue("HouseHidden",out raw)&&!(raw is bool))data.Remove("HouseHidden");
+                if(data.TryGetValue("Pets",out raw)&&raw is object[]){
+                    foreach(var pet in ((object[])raw).OfType<Map>()){
+                        if(pet.TryGetValue("Desktop",out raw))pet["Desktop"]=HousePosition.FromJson(raw as Map);
+                        if(pet.TryGetValue("Seat",out raw)&&!(raw is int))pet.Remove("Seat");
+                        if(!pet.TryGetValue("Inside",out raw))continue;
+                        legacy=false;
+                        if(!(raw is bool))pet.Remove("Inside");
+                    }
+                }
+                var p=serializer.ConvertToType<Profile>(data);
                 if(p!=null && p.SizeIndex>=0 && p.SizeIndex<=2 && Enum.IsDefined(typeof(Mode),p.Mode)
                       && p.Pets!=null && p.Pets.Length==3 && p.Pets.All(m=>m!=null&&m.Life!=null)){
                     for(int i=0;i<p.Pets.Length;i++){
@@ -139,32 +175,61 @@ namespace Nest {
                         member.Life.Normalize();
                         if(member.Recent=="")member.Earlier=null;
                     }
+                    RoomSeats.Repair(p.Pets);
                     return p;
                 }
             }catch(Exception e){Error=e.Message;}
             return null;
         }
         internal Profile Load(){
-            Profile p=Read(path)??Read(path+".bak");
+            bool legacy;
+            Profile p=Read(path,out legacy)??Read(path+".bak",out legacy);
             if(p!=null)return p;
             p=new Profile();
             for(int i=0;i<3;i++)p.Pets[i].Habits.Normalize(i);
             return p;
         }
+        static void Commit(string temp,string target,string backup=null){
+            if(File.Exists(target))File.Replace(temp,target,backup);
+            else File.Move(temp,target);
+        }
+        void SaveRollback(string source,string current,bool purge){
+            var target=path+RollbackSuffix;
+            if(source==null&&!(purge&&File.Exists(target)))return;
+            var copy=target+".tmp";
+            if(!purge)File.Copy(source,copy,true);
+            else {
+                // Never leave forgotten evidence in a manually restored legacy save.
+                var clean=(Map)serializer.DeserializeObject(current);
+                clean.Remove("HouseOnTop");clean.Remove("House");clean.Remove("HouseHidden");clean.Remove("ParlorOpen");
+                foreach(Map pet in (object[])clean["Pets"]){pet.Remove("Inside");pet.Remove("Seat");pet.Remove("Desktop");}
+                File.WriteAllText(copy,serializer.Serialize(clean),new UTF8Encoding(false));
+            }
+            bool legacy;
+            if(Read(copy,out legacy)==null||!legacy)throw new InvalidDataException("旧版存档备份校验失败。");
+            Commit(copy,target);
+        }
         internal bool Save(Profile p,bool purge=false){
             try{
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 var temp=path+".tmp";
-                File.WriteAllText(temp,serializer.Serialize(p),new UTF8Encoding(false));
+                string current=serializer.Serialize(p);
+                File.WriteAllText(temp,current,new UTF8Encoding(false));
+                bool legacy;
+                if(Read(temp,out legacy)==null||legacy)throw new InvalidDataException("新存档校验失败。");
+                bool valid=Read(path,out legacy)!=null;
+                // Preserve the actual old file once, even when we recovered it
+                // from the rolling backup. Subsequent autosaves leave it alone.
+                string source=valid?path:path+".bak";
+                bool previous=valid||Read(source,out legacy)!=null;
+                SaveRollback(previous&&legacy?source:null,current,purge);
                 // A forgotten habit must not reappear if the next load needs the backup.
                 if(purge){
                     var copy=path+".bak.tmp";
                     File.Copy(temp,copy,true);
-                    if(File.Exists(path+".bak"))File.Replace(copy,path+".bak",null);
-                    else File.Move(copy,path+".bak");
+                    Commit(copy,path+".bak");
                 }
-                if(File.Exists(path))File.Replace(temp,path,purge||Read(path)==null?null:path+".bak");
-                else File.Move(temp,path);
+                Commit(temp,path,purge||!valid?null:path+".bak");
                 Error=null;
                 return true;
             }catch(Exception e){ Error=e.Message; return false; }

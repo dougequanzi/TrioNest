@@ -94,11 +94,19 @@ namespace Nest {
         internal void DragAt(Point feet){
             X=Target=feet.X;Y=feet.Y;
         }
+        internal static Point Landing(float x,float y,Rectangle area,int h){
+            float dx=Math.Min(area.Width*.49f,h*HalfSpan);
+            return Point.Round(new PointF(Math.Max(area.Left+dx,Math.Min(area.Right-dx,x)),
+                Math.Max(area.Top+Math.Min(area.Height-3,(int)(h*1.11)+2),Math.Min(area.Bottom-3,y))));
+        }
         internal void Place(float x,float y,Rectangle area,int h,bool remember) {
             float dx=Math.Min(area.Width*.49f,h*HalfSpan);
             X=Math.Max(area.Left+dx,Math.Min(area.Right-dx,x));
             Y=Math.Max(area.Top+Math.Min(area.Height-3,(int)(h*1.11)+2),Math.Min(area.Bottom-3,y));
-            if(remember){Pref.X=Feet.X;Pref.Y=Feet.Y;Pref.Placed=true;}
+            if(remember){
+                Pref.X=Feet.X;Pref.Y=Feet.Y;Pref.Placed=true;
+                Pref.Desktop.Pin(Screen.FromPoint(Feet).DeviceName,area,new Rectangle(Feet,new Size(1,1)));
+            }
             Target=X;
         }
         internal void Walk(double dt,int h) {

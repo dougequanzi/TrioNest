@@ -16,13 +16,16 @@ namespace Nest
         private IntPtr dc, dib, previous, pixels;
         private Size surfaceSize;
 
-        public Layer()
+        public Layer():this(false){}
+        readonly bool passiveTopmost;
+        protected Layer(bool passive)
         {
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
-            TopMost = true;
+            passiveTopmost=passive;
+            if(!passive)TopMost = true;
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -33,6 +36,9 @@ namespace Nest
             {
                 CreateParams cp = base.CreateParams;
                 cp.ExStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                // Set WS_EX_TOPMOST at creation for transient drag overlays.
+                // Form.TopMost otherwise calls SetWindowPos during CreateHandle.
+                if(passiveTopmost)cp.ExStyle|=0x8;
                 if (ghost) cp.ExStyle |= WS_EX_TRANSPARENT;
                 return cp;
             }
@@ -104,7 +110,11 @@ namespace Nest
             }
         }
 
-        private void ReleaseSurface()
+        // UpdateLayeredWindow moves the HWND directly. WinForms can retain
+        // the previous Bounds even when the desktop surface has already moved.
+        internal Rectangle DesktopSurface {get{return new Rectangle(PointToScreen(Point.Empty),surfaceSize);}}
+
+        protected void ReleaseSurface()
         {
             if (previous != IntPtr.Zero) SelectObject(dc, previous);
             if (dib != IntPtr.Zero) DeleteObject(dib);

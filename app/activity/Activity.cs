@@ -33,7 +33,7 @@ namespace Nest {
             bool open=book!=null&&!book.IsDisposed&&book.Visible;
             for(int i=0;i<3;i++){
                 int source=SourceOf(i);
-                if(source>=0&&(open||(!Focused&&Shown(pets[i]))))jobs.Request(source,false);
+                if(source>=0&&(open||(!Focused&&Present(pets[i]))))jobs.Request(source,false);
             }
             ObserveJobs(DateTime.UtcNow);
         }
@@ -46,7 +46,10 @@ namespace Nest {
                 var s=source<0?Offline:jobs.Get(source);
                 if(workVoice==i&&t.Signal!=null&&(s.State!=t.Signal.State||s.Key!=t.Signal.Key))SilenceWork();
                 long before=t.Events;
-                t.Observe(s,now,utc,state.LinkActivity&&!Focused&&!away&&Shown(p));
+                // Keep the work clock across a trip home, but never queue a desktop
+                // announcement or preempt another speaker for an indoor event.
+                t.Observe(s,now,utc,state.LinkActivity&&!Focused&&!away&&Present(p));
+                if(p.Pref.Inside)t.HasCue=false;
                 WatchCare(i,s,t.Events!=before);
             }
             RespectWork();
@@ -61,7 +64,7 @@ namespace Nest {
         }
         void WorkSpeech(){
             if(workVoice>=0&&tracks[workVoice].Acting(now)==JobState.Running&&
-               tracks.Any(t=>t.HasCue&&t.Acting(now)==JobState.Waiting&&now<=t.SpeakUntil)){
+               tracks.Where((t,i)=>Shown(pets[i])).Any(t=>t.HasCue&&t.Acting(now)==JobState.Waiting&&now<=t.SpeakUntil)){
                 SilenceWork();nextSpeech=now;
             }
             if(workVoice>=0&&(state.Mode!=Mode.Playful||state.Ghost||menu.Visible||grabbed!=null||

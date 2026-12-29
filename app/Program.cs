@@ -12,7 +12,7 @@ using Timer=System.Windows.Forms.Timer;
 
 [assembly:AssemblyTitle("三小只同居屋  室友相伴")]
 [assembly:AssemblyProduct("三小只同居屋")]
-[assembly:AssemblyVersion("2.8.3.0")]
+[assembly:AssemblyVersion("3.0.0.0")]
 namespace Nest {
     internal static class Program {
         [STAThread] static int Main(string[] args){
@@ -28,12 +28,23 @@ namespace Nest {
                 Application.SetCompatibleTextRenderingDefault(false);
                 if(args.Length==2&&args[0]=="--watch-fixture")return Room.WatchFixture(args[1]);
                 bool owner;
+                bool open=args.Contains("--open-home");
+                using(var homeRequest=new EventWaitHandle(false,EventResetMode.AutoReset,
+                    test?null:@"Local\TrioNestOfflineV2_OpenHome"))
                 using(var bell=new EventWaitHandle(false,EventResetMode.AutoReset,
                     test?null:@"Local\TrioNestOfflineV2_Summon",out owner)){
-                    if(!owner&&!test){bell.Set();return 0;}
+                    if(!owner&&!test){
+                        // A shortcut only opens the board. Never signal an older
+                        // instance's summon event or touch its user preferences.
+                        if(open)homeRequest.Set();
+                        return 0;
+                    }
                     string dir=test?Path.Combine(Path.GetTempPath(),"Trio-test-"+Guid.NewGuid().ToString("N")):
                         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TrioNest","Offline");
-                    using(var room=new Room(bell,dir,test)){Application.Run(room);}
+                    using(var room=new Room(bell,homeRequest,dir,test)){
+                        if(open&&!test)homeRequest.Set();
+                        Application.Run(room);
+                    }
                 }
                 return 0;
             }catch(Exception ex){
@@ -51,7 +62,7 @@ namespace Nest {
         readonly Pet[] pets;
         readonly Profile state;
         readonly Store store;
-        readonly EventWaitHandle summon;
+        readonly EventWaitHandle summon,openHome;
         readonly Icon icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         readonly NotifyIcon tray=new NotifyIcon();
         readonly ContextMenuStrip menu=new ContextMenuStrip();
@@ -66,9 +77,11 @@ namespace Nest {
         Pet grabbed;
         Point press,origin;
         bool Focused {get{return state.Mode==Mode.Focus;}}
-        bool Shown(Pet who){return !state.Hidden&&!who.Pref.Hidden;}
+        bool Present(Pet who){return !state.Hidden&&!who.Pref.Hidden;}
+        bool Shown(Pet who){return Present(who)&&!who.Pref.Inside;}
         bool CanMove(Pet who){return !who.Pref.Pinned&&state.Roam;}
-        internal Room(EventWaitHandle signal,string home,bool test){
+        internal Room(EventWaitHandle signal,EventWaitHandle openSignal,string home,bool test){
+            openHome=openSignal;
             testing=test;summon=signal;testDir=home;
             rng=test?new Random(4546):new Random();
             var pack=new CustomContent(home);
@@ -85,7 +98,7 @@ namespace Nest {
                 who.MouseMove+=delegate(object o,MouseEventArgs e){if(grabbed==o)Drag(Cursor.Position);};
                 who.MouseCaptureChanged+=delegate{if(grabbed==who&&!who.Capture)Release(false);};
             }
-            ResizePets(false);
+            InitHouse();ResizePets(false);
             if(!Focused)foreach(var who in pets.Where(Shown))who.Start("greet",0,1.1+.14*who.Id);
             menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
             menu.Font=new Font("Microsoft YaHei UI",9.5f);
@@ -109,9 +122,15 @@ namespace Nest {
             saveAt=now+45;
         }
         void Summon(){
-            EndHover();PauseWork();Release(false);CancelScene();state.Hidden=state.Ghost=false;
+            EndHover();CancelGrabs();CancelScene();
+            if(!pets.Any(p=>p.Pref.Inside))PauseWork();
+            else{SilenceWork();ResetCare();}
+            state.Hidden=state.Ghost=false;
+            if(pets.All(p=>p.Pref.Inside))state.HouseHidden=false;
             foreach(var p in pets){
-                p.Ghost=p.Pref.Hidden=false;
+                p.Ghost=false;
+                if(p.Pref.Inside)continue;
+                p.Pref.Hidden=false;
                 p.Stop(now);
                 if(!Focused)p.Start("greet",now,1.4);
             }
@@ -120,7 +139,8 @@ namespace Nest {
         void OnDown(object sender,MouseEventArgs e){
             var p=(Pet)sender;EndHover();SilenceWork();
             if(e.Button==MouseButtons.Right){current=p.Id;menu.Show(Cursor.Position);return;}
-            if(e.Button!=MouseButtons.Left||grabbed!=null)return;
+            if(e.Button!=MouseButtons.Left||grabbed!=null||BusyDoor||!Shown(p)||state.Ghost||away)return;
+            RememberDisplays();foregroundAtPress=GetForegroundWindow();
             press=Cursor.Position;origin=p.DisplayFeet;grabbed=p;p.Capture=true;
         }
         void Drag(Point point){
@@ -129,18 +149,36 @@ namespace Nest {
             if(!p.Held) {
                 if(Math.Abs(dx)+Math.Abs(dy)<5*p.ScaleFactor)return;
                 gripHeight=p.BodyHeight;
+                beforeDrag=p.Feet;
                 CancelScene();p.Stop(now);LeaveInvite(p.Id);p.Held=true;
             }
+            // Keep capture, but let WindowFromPoint see the actual window under
+            // the dragged sprite. A covered doorway cannot accept a drop.
+            p.Ghost=true;
+            if(grabbed!=p)return;
             FollowPointer(p,point);
+            dropPointer=point;
+            HighlightDoor(point);
         }
         void OnUp(object sender,MouseEventArgs e){
-            if(e.Button==MouseButtons.Left&&grabbed==sender){Drag(Cursor.Position);Release(true);}
+            if(e.Button==MouseButtons.Left&&grabbed==sender){Drag(Cursor.Position);Release(PointerSafe());}
         }
         void Release(bool click){
             var p=grabbed;if(p==null)return;
-            grabbed=null;p.Capture=false;
+            bool throughDoor=p.Held&&click&&AcceptsDrop(dropPointer);
+            grabbed=null;p.Capture=false;p.Ghost=state.Ghost;
             if(p.Held){
-                p.Held=false;var a=p.WorkArea;
+                p.Held=false;house.Target=false;
+                // A drop belongs to the door or the desktop, never both. Do not
+                // commit the transient drag position on lost capture or cancellation.
+                if(!click||away||state.Hidden||state.Ghost||!Shown(p)||!DragScreenValid(p)){
+                    RestoreBeforeDrag(p);Draw();return;
+                }
+                if(throughDoor){
+                    RestoreBeforeDrag(p);ComeHome(p);return;
+                }
+                DrawHouse();
+                var a=p.WorkArea;
                 bool edge=a.Bottom-p.Y<20*p.ScaleFactor;
                 p.Place(p.X,edge?a.Bottom-4*p.ScaleFactor:p.Y,a,p.BodyHeight,true);
                 p.Jump=now;p.Next=now+20;
@@ -226,11 +264,12 @@ namespace Nest {
             else p.Start(act,now,act=="eat"?6:rng.Next(8,18));
         }
         void Draw(){
+            DrawHouse();
             if(state.Hidden||away)return;
             foreach(var p in pets){
                 if(!Shown(p))continue;
                 p.OnDuty=Reaction(p);p.WorkBegan=tracks[p.Id].Began;
-                p.PaintFrame(art,now,p.BodyHeight,Focused);
+                p.PaintFrame(art,now,ShownHeight(p),Focused);
             }
             if(scene=="pass")DrawStar();
             else if(Duet)DrawDuet();
@@ -244,35 +283,43 @@ namespace Nest {
         void Decide(double dt,DateTime local){
             if(!state.Hidden&&!away){
                 TickScene();
-                foreach(var p in pets)Animate(p,dt,local);
-                SocialStep();
+                foreach(var p in pets){
+                    if(p.Pref.Inside){if(Present(p))IndoorStep(p,dt);}
+                    else Animate(p,dt,local);
+                }
+                VisitTick();SocialStep();
                 if(state.Social&&state.Mode==Mode.Playful&&now>=nextAutoChat&&!menu.Visible&&scene==null&&grabbed==null&&speaker<0){
                     if(pets.All(p=>CanJoinPlay(p)&&!p.Life.RestNeeded)){Theatre(false);automaticScene=true;}
                     else nextAutoChat=now+60;
                 }
             }
         }
+        void HandleRequests(){
+            if(openHome.WaitOne(0))OpenBoard();
+            else if(summon.WaitOne(0))Summon();
+        }
         void Tick(object sender,EventArgs e){
             double tick=clock.Elapsed.TotalSeconds,elapsed=tick-last;last=tick;
             double dt=Math.Min(.3,elapsed);
             if(testing){now+=dt;Check();return;}
+            CheckHouseInput();
             if(tick>=nextPoll){
                 nextPoll=tick+.35;
                 if(state.AvoidFullscreen)PollForeground(FullScreen.Active(),tick);
             }
-            if(summon.WaitOne(0))Summon();
-            if(elapsed>5){PauseWatch("系统中断");Interrupted();}
+            HandleRequests();
+            if(elapsed>5){CancelGrabs();PauseWatch("系统中断");Interrupted();}
             if(away){WatchTick();timer.Interval=360;return;}
             now+=dt;
-            if(now>=nextScreenCheck){nextScreenCheck=now+4;if(grabbed==null)CheckDisplays();}
-            PollActivity(tick);WatchTick();Decide(dt,LocalDay);WorkSpeech();Draw();WorkTick(tick);
+            if(now>=nextScreenCheck){nextScreenCheck=now+4;if(grabbed==null&&!movingHouse)CheckDisplays();}
+            PollActivity(tick);WatchTick();Decide(dt,LocalDay);WorkSpeech();Draw();DoorTick(Cursor.Position);WorkTick(tick);
             if(now>=saveAt&&!state.Hidden&&!Focused)Save();
-            bool fast=pets.Any(p=>p.WatchLift!=0||p.WatchShake!=0)||Caring||scene=="pass"||scene=="rush"||visitor!=null||(Duet&&scene!="read"&&now-launch<4)||grabbed!=null||
+            bool fast=house.Pulsing(now)||ChangingSize||pets.Any(p=>p.WatchLift!=0||p.WatchShake!=0)||Caring||scene=="pass"||scene=="rush"||visitor!=null||(Duet&&scene!="read"&&now-launch<4)||grabbed!=null||
                 pets.Any(p=>Shown(p)&&(p.Act=="walk"||p.Act=="pat"||p.Act=="goodnight"||p.Act=="greet"||p.Jump+.55>now));
-            timer.Interval=state.Hidden?450:fast?32:Focused?180:95;
+            timer.Interval=state.Hidden?450:BusyDoor?15:fast?32:Visiting&&RoomOnScreen?45:Focused?180:95;
         }
         protected override void ExitThreadCore(){
-            timer.Stop();EndWatch();if(!testing)Save();tray.Visible=false;
+            timer.Stop();boardClosing=true;CancelGrabs();EndWatch();if(!testing)Save();tray.Visible=false;
             base.ExitThreadCore();
         }
         protected override void Dispose(bool disposing){
@@ -285,7 +332,7 @@ namespace Nest {
                 tray.Visible=false;tray.Dispose();icon.Dispose();
                 if(journal!=null&&!journal.IsDisposed)journal.Dispose();
                 if(gallery!=null&&!gallery.IsDisposed)gallery.Dispose();
-                menu.Dispose();balloon.Dispose();star.Dispose();
+                DisposeBoard();menu.Dispose();houseMenu.Dispose();doorCard.Dispose();hand.Dispose();marker.Dispose();house.Dispose();balloon.Dispose();star.Dispose();
                 foreach(var p in pets)p.Dispose();art.Dispose();
             }
             base.Dispose(disposing);

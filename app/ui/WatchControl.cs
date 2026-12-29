@@ -17,17 +17,20 @@ namespace Nest {
         double nextPausedCheck;
         const string normalTray="三小只同居屋  •  单击召回，右键菜单";
 
+        bool AllViewersHome {get{return pets.Any(Present)&&!pets.Any(Shown);}}
         void WatchMenu(ToolStripItemCollection list){
             Item(list,"陪看观察面板",OpenWatchPanel,false,!away);
+            bool home=AllViewersHome;
             if(watchTarget==null){
-                string suffix=Focused?"  ·  请先退出专注":state.Hidden?"  ·  请先恢复显示":away?"  ·  全屏避让中":"…";
-                Item(list,"陪我一起看"+suffix,InviteWatch,false,!watchOpening&&!Focused&&!state.Hidden&&!away);
+                string suffix=Focused?"  ·  请先退出专注":state.Hidden?"  ·  请先恢复显示":away?"  ·  全屏避让中":
+                    home?"  ·  请先叫室友出门":"…";
+                Item(list,"陪我一起看"+suffix,InviteWatch,false,!watchOpening&&!Focused&&!state.Hidden&&!away&&!home);
                 return;
             }
             if(watchFeed!=null){
                 Item(list,"陪看中  ·  暂停陪看",()=>PauseWatch("手动暂停"),true);
             }else{
-                Item(list,"恢复陪看…  ·  "+watchPause,InviteWatch,false,!watchOpening&&!Focused&&!state.Hidden&&!away);
+                Item(list,"恢复陪看…  ·  "+(home?"请先叫室友出门":watchPause),InviteWatch,false,!watchOpening&&!Focused&&!state.Hidden&&!away&&!home);
             }
             Item(list,"结束陪看",EndWatch);
         }
@@ -65,6 +68,7 @@ namespace Nest {
         const string releaseNotice="上一轮陪看正在释放，请稍后再试。";
         void InviteWatch(){
             if(watchOpening||Focused||away||state.Hidden||watchFeed!=null)return;
+            if(AllViewersHome){WatchNotice("请先叫一位室友出门，再邀请她陪看。");return;}
             if(ReleasingWatch){WatchNotice(releaseNotice);return;}
             watchOpening=true;
             var original=watchTarget;
@@ -85,7 +89,8 @@ namespace Nest {
             }finally{watchOpening=false;}
         }
         string SeatIssue(int id,Rectangle bounds){
-            if(!Shown(pets[id]))return "已隐藏";
+            if(!Present(pets[id]))return "已隐藏";
+            if(pets[id].Pref.Inside)return "在家中";
             return pets[id].WorkArea==Screen.FromRectangle(bounds).WorkingArea?null:"在其他屏";
         }
         bool StartAuthorized(WatchWindow target,bool[] invited){
@@ -127,17 +132,18 @@ namespace Nest {
             UpdateWatchTray();
             if(!ended)Draw();
         }
-        void EndWatch(){
+        void EndWatch(){EndWatch(true);}
+        void EndWatch(bool redraw){
             if(watchTarget==null)return;
             StopReading();watchTarget.Dispose();watchTarget=null;
             watchInvited=null;watchPause=null;
             UpdateWatchTray();
-            if(!ended)Draw();
+            if(redraw&&!ended)Draw();
         }
-        void LeaveInvite(int id){
+        void LeaveInvite(int id,bool redraw=true){
             if(watchInvited==null||!watchInvited[id])return;
             watchInvited[id]=false;LeaveWatchLife(id);
-            if(!watchInvited.Any(v=>v))EndWatch();
+            if(!watchInvited.Any(v=>v))EndWatch(redraw);
         }
         void WatchTick(){
             if(retiring!=null&&retiring.Finished)retiring=null;

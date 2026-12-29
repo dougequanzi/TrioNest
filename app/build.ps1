@@ -4,6 +4,7 @@
     [switch]$Test,
     [switch]$Package,
     [switch]$WatchTest,
+    [switch]$ParlorBench,
     [switch]$Runner,
     [switch]$PruneTests,
     [switch]$PreviewPrune
@@ -28,7 +29,7 @@ function Remove-OldTrioTestRuns([bool]$Preview,[string]$CurrentRun='') {
         'activity.png','care-journal.png','care-studio.png','companions.png','gallery.png','habits.png','hover.png',
         'journal.png','moods.png','neighbors.png','play.png','theatre.png','today.png','work.png','bindings.png',
         'offline.png','star-pass.png','emotion-care.png','emotion-echo.png','emotion-peek.png','emotion.png',
-        'gallery-props.png','gallery-watch.png','star-swap.png','watch-life.png','watch-picker.png')
+        'door.png','door-batch.png','parlor.png','parlor-steps.png','parlor-empty.png','home-board.png','home-detail.png','home-compact.png','home-night.png','home-stars.png','home-meal.png','gallery-props.png','gallery-watch.png','star-swap.png','watch-life.png','watch-picker.png')
     foreach($old in ($runs | Select-Object -Skip 5)){
         if($old.Name -eq $CurrentRun){continue}
         $path=(Resolve-Path -LiteralPath $old.FullName).Path
@@ -46,7 +47,7 @@ function Remove-OldTrioTestRuns([bool]$Preview,[string]$CurrentRun='') {
     }
 }
 if($PreviewPrune){Remove-OldTrioTestRuns $true;return}
-if($PruneTests -and !($Test -or $WatchTest -or $Package -or $Runner)){Remove-OldTrioTestRuns $false;return}
+if($PruneTests -and !($Test -or $WatchTest -or $ParlorBench -or $Package -or $Runner)){Remove-OldTrioTestRuns $false;return}
 
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $compiler)) {
@@ -55,7 +56,8 @@ if(!(Test-Path -LiteralPath $compiler)) {
 $Root=(Resolve-Path -LiteralPath $Root).Path
 $OutputDir=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 if($WatchTest -and $Runner){throw 'Live window checks require an interactive desktop'}
-if($Package -or $Runner -or $WatchTest){$Test=$true}
+if($ParlorBench -and $Runner){throw "Room timings need a desktop"}
+if($Package -or $Runner -or $WatchTest -or $ParlorBench){$Test=$true}
 $project=Split-Path -Parent $PSScriptRoot
 $assets=Join-Path $Root 'assets_v2'
 $manifestPath=Join-Path $assets 'skin_manifest.json'
@@ -84,6 +86,15 @@ foreach($item in $frames) {
     if(!(Test-Path -LiteralPath $full -PathType Leaf)) {throw "Missing asset $($item.file)"}
     $build+="/res:$full,$($item.file)"
 }
+# The house is independent of the 144-frame character skin.
+$door=Join-Path $assets 'house\house.png'
+if(!(Test-Path -LiteralPath $door -PathType Leaf)){throw 'Missing house/house.png'}
+$build+="/res:$door,house/house.png"
+foreach($layer in 'room.png','furniture.png','parlor.json'){
+    $resource=Join-Path $assets "house\$layer"
+    if(!(Test-Path -LiteralPath $resource -PathType Leaf)){throw "Missing house/$layer"}
+    $build+="/res:$resource,house/$layer"
+}
 $appName='三小只同居屋-试住版.exe'
 $runId=(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)
 if($Test){
@@ -94,30 +105,25 @@ if($Test){
     [void][IO.Directory]::CreateDirectory($OutputDir)
     $exe=Join-Path $OutputDir $appName
 }
-$temp=Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')+'.ico')
+$houseIcon=Join-Path $assets 'house\house.ico'
+if(!(Test-Path -LiteralPath $houseIcon -PathType Leaf)){throw 'Missing Windows icon'}
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    # Single-entry ICO wrapper around the existing 256 px star.
-    $star=[IO.File]::ReadAllBytes((Join-Path $assets 'props\prop_star_gold.png'))
-    $icon=[byte[]]@(0,0,1,0,1,0,0,0,0,0,1,0,32,0)
-    $icon+=[BitConverter]::GetBytes([int]$star.Length)
-    $icon+=[BitConverter]::GetBytes([int]22)
-    [IO.File]::WriteAllBytes($temp,($icon+$star))
     $units=@('Program.cs')
     foreach($module in @('core','ui','quota','activity','checks')){
         $units+=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $module) -Filter '*.cs' -File | Sort-Object Name |
              ForEach-Object { Join-Path $module $_.Name })
     }
-    & $compiler @build "/win32icon:$temp" "/out:$exe" @units
+    & $compiler @build "/win32icon:$houseIcon" "/out:$exe" @units
     if($LASTEXITCODE -ne 0){throw 'Compilation failed.'}
-    Write-Output ("Compiled {0} assets -> {1}" -f $frames.Count,$exe)
+    Write-Output ("Compiled {0} skin assets + desktop house -> {1}" -f $frames.Count,$exe)
 } finally {
     Pop-Location
-    if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}
 }
 if(!$Test){return}
 # A fresh directory and isolated profile prevent an earlier success report from passing this build.
 $testArgs=if($Runner){'--test --runner'}else{'--test'}
+if($ParlorBench){$testArgs+=' --parlor-bench'}
 if($WatchTest){$testArgs+=' --watch-test'}
 $proc=Start-Process -FilePath $exe -ArgumentList $testArgs -WorkingDirectory $run -PassThru -Wait -WindowStyle Hidden
 $report=Join-Path $run 'test-result.txt'
@@ -147,11 +153,12 @@ $pending=Join-Path $run 'package.zip'
 $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 $info=Join-Path $run '版本信息.txt'
 $suite=if($Runner){'Runner 隔离自测（不含物理桌面命中）'}else{'桌面隔离自测'}
+if($ParlorBench){$suite+='（含客厅开合、静置与资源回收）'}
 if($WatchTest){$suite+='（含真实单窗口采集自测）'}
 @("三小只同居屋  v$version  试住版","已通过 $passed 项$suite。24 小时常驻验收需独立进行。","程序 SHA-256  $hash") | Set-Content -LiteralPath $info -Encoding UTF8
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$packageFiles=@($exe,$usage,$info,(Join-Path $project 'LICENSE'),(Join-Path $project 'ASSETS-LICENSE.md'))
+$packageFiles=@($exe,$usage,$info,(Join-Path $project '创建桌面快捷方式.ps1'),(Join-Path $project 'LICENSE'),(Join-Path $project 'ASSETS-LICENSE.md'))
 foreach($file in $packageFiles){
     if(!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0){
         throw ("Missing or empty package input: {0}" -f [IO.Path]::GetFileName($file))

@@ -23,11 +23,13 @@ namespace Nest {
         }
         void SetSocial(bool enabled){
             ResetCare();state.Social=enabled;
+            if(!enabled&&Visiting&&!visit.Manual)CancelVisit();
             if(!enabled&&automaticScene)CancelScene();
             if(enabled)nextSocial=now+12;
             Draw();Save();
         }
         void ChangeMode(Mode m){
+            CancelVisit();
             if(m==Mode.Focus)PauseWatch("专注模式");
             PauseWork();EndHover();
             CancelScene();state.Mode=m;
@@ -38,6 +40,7 @@ namespace Nest {
         void Pause(int id,bool value){
             var p=pets[id];p.Pref.Paused=value;
             if(value){
+                RevokeVisitTraining(id,0);
                 if(p.Bedtime||p.AfterWalk=="night")p.Stop(now);
                 p.SettleAfter=-1;starChoice[id]=false;
                 if(friendChoice==id)friendChoice=-1;
@@ -45,6 +48,7 @@ namespace Nest {
             Save();
         }
         void Forget(int id,int key=0){
+            RevokeVisitTraining(id,key);
             var p=pets[id];
             if(key==0){
                 if(p.Bedtime||p.AfterWalk=="night")p.Stop(now);
@@ -61,8 +65,8 @@ namespace Nest {
             Save(true);
         }
         void GhostMode(bool value){
-            EndHover();
-            ResetCare();state.Ghost=value;
+            CancelGrabs();EndHover();
+            ResetCare();state.Ghost=value;if(value)CancelVisit();
             foreach(var p in pets){
                 p.Ghost=value;
                 if(value){
@@ -70,24 +74,28 @@ namespace Nest {
                     if(p.Bedtime||p.AfterWalk=="night")p.Stop(now);
                 }
             }
-            Save();
+            DrawHouse();Save();
         }
         void SetVisible(int id,bool visible){
-            if(!visible)LeaveInvite(id);
+            if(!visible&&InVisit(pets[id]))CancelVisit();
+            if(!visible&&carried==pets[id])CancelGrabs();
+            if(!visible){if(grabbed==pets[id])Release(false);LeaveInvite(id);}
             ResetActor(id);EndHover();
-            CancelScene();
-            var p=pets[id];p.Pref.Hidden=!visible;
+            var p=pets[id];
+            if(!p.Pref.Inside)CancelScene();
+            p.Pref.Hidden=!visible;
             if(!visible){p.Stop(now);p.Hide();}
             else{
                 state.Hidden=false;
-                if(!Focused)p.Start("greet",now,1.2);
+                if(!Focused&&!p.Pref.Inside)p.Start("greet",now,1.2);
             }
             Draw();Save();
         }
         void SetHidden(bool hidden){
+            if(hidden)CancelVisit();
             if(hidden)PauseWatch("已隐藏室友");
             PauseWork();EndHover();
-            Release(false);CancelScene();state.Hidden=hidden;
+            CancelGrabs();CancelScene();state.Hidden=hidden;
             foreach(var p in pets){
                 if(!p.Asleep)p.Stop(now);
                 if(hidden)p.Hide();
@@ -96,15 +104,17 @@ namespace Nest {
             Draw();Save();
         }
         void SetSize(int i){
-            CancelScene();state.SizeIndex=i;
-            foreach(var p in pets)if(!p.Asleep)p.Stop(now);
+            CancelGrabs();CancelScene();state.SizeIndex=i;
+            foreach(var p in pets)if(!p.Pref.Inside&&!p.Asleep)p.Stop(now);
             ResizePets(false);Draw();Save();
         }
         void Solo(int i,string act) {
+            if(InVisit(pets[i]))CancelVisit();
             if(act=="sleep")LeaveInvite(i);
             var p=pets[i];
-            CancelScene();p.Stop(now);
-            if(!Shown(p))ResetActor(i);
+            if(!p.Pref.Inside)CancelScene();
+            p.Stop(now);
+            if(!Present(p))ResetActor(i);
             state.Hidden=false;p.Pref.Hidden=false;
             p.Start(act,now,act=="eat"||act=="personal"?6:act=="work"?16:act=="sit"?30:2);
             if(act=="greet")p.Jump=now;
@@ -141,7 +151,8 @@ namespace Nest {
         }
         string Mood(int i){
             var p=pets[i];
-            if(!Shown(p))return "休息中";
+            if(!Present(p))return "休息中";
+            if(p.Pref.Inside)return "在家 · "+InsideMood(p);
             if(p.OnDuty!=JobState.Unknown)return WorkArt.Label(p.OnDuty);
             if(Watching(p))return "陪看中";
             switch(p.Act){
@@ -194,7 +205,9 @@ namespace Nest {
             Item(list,"工作手账",OpenBook);
             WatchMenu(list);
             Item(list,"动作图鉴",OpenGallery);
+            AddHomeMenu(Item(list,"同居屋    /    在家 "+pets.Count(q=>q.Pref.Inside)+" 位",null).DropDownItems);
             var own=Item(list,"和"+Art.Names[id]+"玩",null).DropDownItems;
+            Item(own,p.Pref.Inside?"叫她出来":"回家",()=>{if(p.Pref.Inside)CallOutside(p);else ComeHome(p);},false,Present(p)&&!away&&!BusyDoor);
             Item(own,"打个招呼",()=>Solo(id,"greet"));
             Item(own,"请她吃饭",()=>Solo(id,"eat"));
             Item(own,"陪我工作",()=>Solo(id,"work"));
@@ -206,8 +219,8 @@ namespace Nest {
                 p.Pref.Pinned=!p.Pref.Pinned;
                 if(p.Pref.Pinned){if(p==visitor)CancelScene();if(p.Act=="walk")p.Stop(now);p.Place(p.X,p.Y,p.Area,p.BodyHeight,true);}
                 Save();
-            },p.Pref.Pinned);
-            Item(own,Shown(p)?"隐藏她":"显示她",()=>SetVisible(id,!Shown(p)));
+            },p.Pref.Pinned,!p.Pref.Inside);
+            Item(own,Present(p)?"隐藏她":"显示她",()=>SetVisible(id,!Present(p)));
             var invite=Item(list,"邀请室友",null,false,!Focused&&Shown(p)&&WillPlay(p)).DropDownItems;
             foreach(var other in pets.Where(q=>q!=p)){
                 int k=other.Id;
@@ -233,6 +246,13 @@ namespace Nest {
             },false,some);
             list.Add(new ToolStripSeparator());
             var modes=Item(list,"偏好设置",null).DropDownItems;
+            Preferences(modes);
+            list.Add(new ToolStripSeparator());
+            Item(list,"召回右下角",Summon);
+            Item(list,state.Hidden?"恢复显示":"暂时隐藏",()=>SetHidden(!state.Hidden));
+            Item(list,"退出同居屋",ExitThread);
+        }
+        void Preferences(ToolStripItemCollection modes){
             Item(modes,"安静陪伴",()=>ChangeMode(Mode.Quiet),state.Mode==Mode.Quiet);
             Item(modes,"活泼   /   偶尔聊天",()=>ChangeMode(Mode.Playful),state.Mode==Mode.Playful);
             Item(modes,"专注   /   安静看书",()=>ChangeMode(Mode.Focus),Focused);
@@ -243,7 +263,7 @@ namespace Nest {
             }
             var visible=Item(modes,"显示室友",null).DropDownItems;
             foreach(var member in pets){
-                int k=member.Id;Item(visible,Art.Names[k],()=>SetVisible(k,!Shown(member)),Shown(member));
+                int k=member.Id;Item(visible,Art.Names[k],()=>SetVisible(k,!Present(member)),Present(member));
             }
             modes.Add(new ToolStripSeparator());
             Item(modes,"室友主动互动",()=>SetSocial(!state.Social),state.Social,!Focused);
@@ -261,10 +281,6 @@ namespace Nest {
             Item(modes,"全屏自动避让",()=>SetAvoid(!state.AvoidFullscreen),state.AvoidFullscreen);
             Item(modes,"鼠标穿透   /   托盘恢复",()=>GhostMode(!state.Ghost),state.Ghost);
             AppendUtilities(modes);
-            list.Add(new ToolStripSeparator());
-            Item(list,"召回右下角",Summon);
-            Item(list,some?"暂时隐藏":"恢复显示",()=>SetHidden(some));
-            Item(list,"退出同居屋",ExitThread);
         }
     }
 }

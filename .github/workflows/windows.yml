@@ -17,8 +17,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - run: .\app\build.ps1 -Runner -Package
+      - name: Verify the room, upgrade fixtures and offline package
         shell: pwsh
+        run: |
+          .\app\build.ps1 -Runner -Package
+          $run = Get-ChildItem app/checks/artifacts -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          foreach ($name in 'home-board.png','home-detail.png','home-compact.png','home-night.png','home-stars.png','home-meal.png') {
+            $image = Get-Item -LiteralPath (Join-Path $run.FullName $name) -ErrorAction Stop
+            if ($image.Length -lt 1024) { throw "Missing room rendering $name" }
+          }
+          $exe = Get-Item -LiteralPath (Join-Path $run.FullName '三小只同居屋-试住版.exe')
+          [xml]$manifest = Get-Content app/app.manifest -Raw -Encoding UTF8
+          if ($exe.VersionInfo.FileVersion -ne $manifest.assembly.assemblyIdentity.version) { throw 'Manifest version mismatch' }
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted

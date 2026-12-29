@@ -92,7 +92,7 @@ namespace Nest {
             return "晚十点到凌晨三点，自然犯困时摸头。\n近七个有效夜晚摸过三晚，她会试着等你。";
         }
         void Interrupted(){
-            PauseWork();CancelScene();
+            PauseWork();CancelScene();CancelVisit();
             foreach(var p in pets){
                 p.SettleAfter=-1;
                 if(p.Bedtime||p.AfterWalk!=null)p.Stop(now);
