@@ -12,10 +12,11 @@ using Timer=System.Windows.Forms.Timer;
 
 [assembly:AssemblyTitle("三小只同居屋  室友相伴")]
 [assembly:AssemblyProduct("三小只同居屋")]
-[assembly:AssemblyVersion("2.6.1.0")]
+[assembly:AssemblyVersion("2.8.3.0")]
 namespace Nest {
     internal static class Program {
         [STAThread] static int Main(string[] args){
+            if(args.Length==2&&args[0]=="--test-pipes")return DshActivity.PipeFixture(args[1]);
             if(args.Contains("--activity-check"))return Room.VerifyActivity();
             if(args.Contains("--quota-check"))return Room.VerifyQuotaSources();
             bool test=args.Contains("--test");
@@ -25,6 +26,7 @@ namespace Nest {
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                if(args.Length==2&&args[0]=="--watch-fixture")return Room.WatchFixture(args[1]);
                 bool owner;
                 using(var bell=new EventWaitHandle(false,EventResetMode.AutoReset,
                     test?null:@"Local\TrioNestOfflineV2_Summon",out owner)){
@@ -88,7 +90,7 @@ namespace Nest {
             menu.ShowImageMargin=false;menu.ShowCheckMargin=true;
             menu.Font=new Font("Microsoft YaHei UI",9.5f);
             menu.Opening+=delegate(object o,System.ComponentModel.CancelEventArgs e){BuildMenu();e.Cancel=false;};
-            BuildMenu();tray.Icon=icon;tray.Text="三小只同居屋  •  单击召回，右键菜单";
+            BuildMenu();tray.Icon=icon;tray.Text=normalTray;
             tray.ContextMenuStrip=menu;
             tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)Summon();};
             tray.Visible=!test;
@@ -119,7 +121,7 @@ namespace Nest {
             var p=(Pet)sender;EndHover();SilenceWork();
             if(e.Button==MouseButtons.Right){current=p.Id;menu.Show(Cursor.Position);return;}
             if(e.Button!=MouseButtons.Left||grabbed!=null)return;
-            press=Cursor.Position;origin=p.Feet;grabbed=p;p.Capture=true;
+            press=Cursor.Position;origin=p.DisplayFeet;grabbed=p;p.Capture=true;
         }
         void Drag(Point point){
             var p=grabbed;if(p==null)return;
@@ -127,7 +129,7 @@ namespace Nest {
             if(!p.Held) {
                 if(Math.Abs(dx)+Math.Abs(dy)<5*p.ScaleFactor)return;
                 gripHeight=p.BodyHeight;
-                CancelScene();p.Stop(now);p.Held=true;
+                CancelScene();p.Stop(now);LeaveInvite(p.Id);p.Held=true;
             }
             FollowPointer(p,point);
         }
@@ -203,7 +205,7 @@ namespace Nest {
             }
             // Keep urgency, bedtime and manual choices above work. Random idle actions
             // should not temporarily replace a live keyboard or a completion gesture.
-            if(p.Act!="idle"||now<p.Next||!OffDuty(p))return;
+            if(p.Act!="idle"||now<p.Next||!OffDuty(p)||Watching(p))return;
             if(now>=p.NextPersonal&&!p.Life.RestNeeded){
                 p.NextPersonal=now+rng.Next(75,135);
                 p.Start("personal",now,5.4);return;
@@ -228,8 +230,7 @@ namespace Nest {
             foreach(var p in pets){
                 if(!Shown(p))continue;
                 p.OnDuty=Reaction(p);p.WorkBegan=tracks[p.Id].Began;
-                bool toss=p.Act=="pass"||p.Act=="duet"&&(scene=="after"||p.Expression=="pass_star");
-                p.PaintFrame(art,now,p.BodyHeight,Focused,toss&&HandRight(p));
+                p.PaintFrame(art,now,p.BodyHeight,Focused);
             }
             if(scene=="pass")DrawStar();
             else if(Duet)DrawDuet();
@@ -237,7 +238,7 @@ namespace Nest {
                 var p=pets[speaker];int h=p.BodyHeight;
                 int extra=p.Pose=="confused"?(int)(.17*h):
                           p.Act=="pat"||p.Act=="goodnight"?(int)(.35*h):0;
-                balloon.Follow(p.Bubble.X,p.Bubble.Y-extra,p.Feet.Y,p.Area);
+                balloon.Follow(p.Bubble.X,p.Bubble.Y-extra,p.DisplayFeet.Y,p.Area);
             }
         }
         void Decide(double dt,DateTime local){
@@ -260,23 +261,25 @@ namespace Nest {
                 if(state.AvoidFullscreen)PollForeground(FullScreen.Active(),tick);
             }
             if(summon.WaitOne(0))Summon();
-            if(away){timer.Interval=360;return;}
-            if(elapsed>5)Interrupted();
+            if(elapsed>5){PauseWatch("系统中断");Interrupted();}
+            if(away){WatchTick();timer.Interval=360;return;}
             now+=dt;
             if(now>=nextScreenCheck){nextScreenCheck=now+4;if(grabbed==null)CheckDisplays();}
-            PollActivity(tick);Decide(dt,LocalDay);WorkSpeech();Draw();WorkTick(tick);
+            PollActivity(tick);WatchTick();Decide(dt,LocalDay);WorkSpeech();Draw();WorkTick(tick);
             if(now>=saveAt&&!state.Hidden&&!Focused)Save();
-            bool fast=Caring||scene=="pass"||scene=="rush"||visitor!=null||(Duet&&scene!="read"&&now-launch<4)||grabbed!=null||
+            bool fast=pets.Any(p=>p.WatchLift!=0||p.WatchShake!=0)||Caring||scene=="pass"||scene=="rush"||visitor!=null||(Duet&&scene!="read"&&now-launch<4)||grabbed!=null||
                 pets.Any(p=>Shown(p)&&(p.Act=="walk"||p.Act=="pat"||p.Act=="goodnight"||p.Act=="greet"||p.Jump+.55>now));
             timer.Interval=state.Hidden?450:fast?32:Focused?180:95;
         }
         protected override void ExitThreadCore(){
-            timer.Stop();if(!testing)Save();tray.Visible=false;
+            timer.Stop();EndWatch();if(!testing)Save();tray.Visible=false;
             base.ExitThreadCore();
         }
         protected override void Dispose(bool disposing){
             if(disposing&&!ended){
-                ended=true;timer.Dispose();jobs.Dispose();quotas.Dispose();tip.Dispose();
+                ended=true;timer.Dispose();EndWatch();jobs.Dispose();quotas.Dispose();tip.Dispose();
+                if(watchPanel!=null&&!watchPanel.IsDisposed)watchPanel.Dispose();
+                if(emotions!=null&&!emotions.IsDisposed)emotions.Dispose();
                 if(studio!=null&&!studio.IsDisposed)studio.Dispose();
                 if(book!=null&&!book.IsDisposed)book.Dispose();
                 tray.Visible=false;tray.Dispose();icon.Dispose();

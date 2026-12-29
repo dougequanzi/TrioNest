@@ -111,7 +111,7 @@ namespace Nest {
             Require(!state.WorkCare&&jobs.Enabled&&quotas.Enabled,"ledger disables only work care");
             var before=File.ReadAllText(Path.Combine(testDir,"home.json"));
             book.Controls.OfType<Button>().First(x=>x.Text=="互动彩排").PerformClick();
-            Require(InStudio&&book.Visible&&studio.Controls.OfType<Button>().Count()==6,"rehearsal available even with autonomous care disabled");
+            Require(InStudio&&book.Visible&&studio.Controls.OfType<Button>().Count()==7,"rehearsal available even with autonomous care disabled");
             var names=new[]{"送饭","围观加班","交接班","收工后一起玩"};
             double[] timing={1.75,2.5,2.6,1.575};
             using(var image=Art.New(1276,816))
@@ -126,6 +126,15 @@ namespace Nest {
                     studio.Stage(g,timing[i]);g.Restore(save);
                 }
                 image.Save("companions.png",ImageFormat.Png);
+            }
+            studio.Seek(3,2.3);
+            var swap=studio.Controls.OfType<Button>().First(b=>b.Text=="换位");
+            using(var image=Art.New(1288,448))
+            using(var g=Art.PenBoard(image)){
+                g.Clear(LedgerPaint.Paper);
+                studio.Stage(g,2.3);
+                swap.PerformClick();g.TranslateTransform(644,0);studio.Stage(g,2.3);
+                swap.PerformClick();image.Save("star-swap.png",ImageFormat.Png);
             }
             studio.Controls.OfType<Button>().First(b=>b.Text=="重播").PerformClick();
             Require(studio.Controls.OfType<Button>().Any(b=>b.Text=="暂停"),"replay starts a fresh timeline");

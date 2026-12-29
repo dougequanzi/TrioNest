@@ -3,28 +3,81 @@
     [string]$OutputDir = $Root,
     [switch]$Test,
     [switch]$Package,
-    [switch]$Runner
+    [switch]$WatchTest,
+    [switch]$Runner,
+    [switch]$PruneTests,
+    [switch]$PreviewPrune
 )
 $ErrorActionPreference = 'Stop'
+# Keep this opt-in. The run directory may also contain manually saved reports.
+function Remove-OldTrioTestRuns([bool]$Preview,[string]$CurrentRun='') {
+    $checks=Join-Path $PSScriptRoot 'checks'
+    $folder=Join-Path $checks 'artifacts'
+    if(!(Test-Path -LiteralPath $folder -PathType Container)){return}
+    foreach($path in $PSScriptRoot,$checks,$folder){
+        if((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Refusing linked folder $path"}
+    }
+    $root=(Resolve-Path -LiteralPath $folder).Path
+    $runs=@(Get-ChildItem -LiteralPath $root -Directory | Where-Object {
+        $_.Name -cmatch '^\d{8}-\d{6}-[a-f0-9]{6}$' -and
+        !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        (Test-Path -LiteralPath (Join-Path $_.FullName 'test-result.txt') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $_.FullName '三小只同居屋-试住版.exe') -PathType Leaf)
+    } | Sort-Object Name -Descending)
+    $allowed=@('三小只同居屋-试住版.exe','test-result.txt','版本信息.txt','package.zip',
+        'activity.png','care-journal.png','care-studio.png','companions.png','gallery.png','habits.png','hover.png',
+        'journal.png','moods.png','neighbors.png','play.png','theatre.png','today.png','work.png','bindings.png',
+        'offline.png','star-pass.png','emotion-care.png','emotion-echo.png','emotion-peek.png','emotion.png',
+        'gallery-props.png','gallery-watch.png','star-swap.png','watch-life.png','watch-picker.png')
+    foreach($old in ($runs | Select-Object -Skip 5)){
+        if($old.Name -eq $CurrentRun){continue}
+        $path=(Resolve-Path -LiteralPath $old.FullName).Path
+        if([IO.Path]::GetDirectoryName($path) -ne $root -or
+           ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe run path'}
+        $files=@(Get-ChildItem -LiteralPath $path -Force)
+        if($files | Where-Object {$_.PSIsContainer -or $_.Attributes -band [IO.FileAttributes]::ReparsePoint -or $_.Name -notin $allowed}){
+            Write-Output "Keep custom files in $path"
+            continue
+        }
+        if($Preview){Write-Output "Would prune $path";continue}
+        foreach($file in $files){Remove-Item -LiteralPath $file.FullName -ErrorAction Stop}
+        [IO.Directory]::Delete($path,$false)
+        Write-Output "Pruned $path"
+    }
+}
+if($PreviewPrune){Remove-OldTrioTestRuns $true;return}
+if($PruneTests -and !($Test -or $WatchTest -or $Package -or $Runner)){Remove-OldTrioTestRuns $false;return}
+
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $compiler)) {
     $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
 }
 $Root=(Resolve-Path -LiteralPath $Root).Path
 $OutputDir=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
-if($Package -or $Runner){$Test=$true}
+if($WatchTest -and $Runner){throw 'Live window checks require an interactive desktop'}
+if($Package -or $Runner -or $WatchTest){$Test=$true}
 $project=Split-Path -Parent $PSScriptRoot
 $assets=Join-Path $Root 'assets_v2'
 $manifestPath=Join-Path $assets 'skin_manifest.json'
 $manifest=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $frames=@($manifest.characters.feilong.poses)+@($manifest.characters.feiyu.poses)+@($manifest.characters.maomao.poses)+@($manifest.props)
 foreach($id in @('feilong','feiyu','maomao')) {
-    if(@($manifest.characters.$id.poses).Count -ne 24){ throw "Expected 24 poses for $id" }
+    $poses=@($manifest.characters.$id.poses)
+    if($poses.Count -ne 44 -or $manifest.characters.$id.sprite_count -ne 44){ throw "Expected 44 poses for $id" }
+    for($i=0; $i -lt $poses.Count; $i++){
+        $frame=$poses[$i]
+        $prefix=('{0:00}_' -f ($i+1))
+        if(!$frame.id.StartsWith($prefix) -or $frame.file -cne "sprites/$id/$($frame.id).png"){throw "Unexpected pose $id $prefix"}
+        if($i -ge 42 -and (!$frame.palm_x -or !$frame.palm_y)){throw "Missing palm for $id $prefix"}
+    }
 }
-if(@($manifest.props).Count -ne 6){throw 'Expected 6 props'}
+if(@($manifest.props).Count -ne 12){throw 'Expected 12 props'}
+if(@($frames.file | Sort-Object -Unique).Count -ne 144){throw 'Duplicate or missing asset paths'}
 $build=@('/nologo','/langversion:5','/optimize+','/codepage:65001','/target:winexe','/win32manifest:app.manifest','/platform:anycpu',
          '/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll',
          "/res:$manifestPath,skin_manifest.json",'/res:banter.txt,banter','/res:cheers.txt,cheers')
+$build+=@('/r:System.Runtime.dll','/r:System.Runtime.InteropServices.WindowsRuntime.dll','/r:System.Runtime.WindowsRuntime.dll',
+          "/r:$env:windir\System32\WinMetadata\Windows.Foundation.winmd","/r:$env:windir\System32\WinMetadata\Windows.Graphics.winmd")
 foreach($item in $frames) {
     if($item.file -notmatch '^(sprites/(feilong|feiyu|maomao)/|props/)[a-zA-Z0-9_]+\.png$') {throw "Unexpected asset path $($item.file)"}
     $full=Join-Path $assets $item.file
@@ -65,6 +118,7 @@ try {
 if(!$Test){return}
 # A fresh directory and isolated profile prevent an earlier success report from passing this build.
 $testArgs=if($Runner){'--test --runner'}else{'--test'}
+if($WatchTest){$testArgs+=' --watch-test'}
 $proc=Start-Process -FilePath $exe -ArgumentList $testArgs -WorkingDirectory $run -PassThru -Wait -WindowStyle Hidden
 $report=Join-Path $run 'test-result.txt'
 if($proc.ExitCode -ne 0 -or !(Test-Path -LiteralPath $report)){
@@ -80,6 +134,7 @@ $version=(Get-Item -LiteralPath $exe).VersionInfo.FileVersion
 if($version -notmatch '^\d+\.\d+\.\d+\.\d+$'){throw 'Cannot read application version'}
 $version=([version]$version).ToString(3)
 "PASS $passed isolated checks. $run"
+if($PruneTests){Remove-OldTrioTestRuns $false $runId}
 if(!$Package){return}
 $usage=Join-Path $project '使用说明.txt'
 if(!(Test-Path -LiteralPath $usage -PathType Leaf)){throw 'Missing usage notes'}
@@ -92,6 +147,7 @@ $pending=Join-Path $run 'package.zip'
 $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 $info=Join-Path $run '版本信息.txt'
 $suite=if($Runner){'Runner 隔离自测（不含物理桌面命中）'}else{'桌面隔离自测'}
+if($WatchTest){$suite+='（含真实单窗口采集自测）'}
 @("三小只同居屋  v$version  试住版","已通过 $passed 项$suite。24 小时常驻验收需独立进行。","程序 SHA-256  $hash") | Set-Content -LiteralPath $info -Encoding UTF8
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem

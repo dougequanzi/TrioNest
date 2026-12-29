@@ -62,7 +62,7 @@ namespace Nest {
             var t=tracks[p.Id];
             return (t.Signal==null||!t.Signal.Active)&&t.Acting(now)==JobState.Unknown;
         }
-        bool CanJoinPlay(Pet p){return Available(p)&&OffDuty(p);}
+        bool CanJoinPlay(Pet p){return Available(p)&&OffDuty(p)&&!Watching(p);}
         void RespectWork(){
             if(!automaticScene||scene==null)return;
             if(Caring){
@@ -71,7 +71,7 @@ namespace Nest {
                 CancelScene();
         }
         bool ReadyForCare(Pet p){
-            if(!Shown(p)||!shifts[p.Id].Ready||p.SettleAfter>=0||now<p.ProtectedUntil||
+            if(!Shown(p)||Watching(p)||!shifts[p.Id].Ready||p.SettleAfter>=0||now<p.ProtectedUntil||
                p.Held||p.Bedtime||p.Life.Urgent||now<shifts[p.Id].Hold)return false;
             return p.Free||p.Act=="work";
         }

@@ -100,6 +100,10 @@ namespace Nest {
         void CheckQuotas(){
             Fresh();Draw();
             CodexQuota.SelfTest();FileQuotas.SelfTest();CheckOfflineSpend();
+            var init=new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(CodexQuota.Init);
+            Func<object,string,object> field=(obj,key)=>((System.Collections.Generic.Dictionary<string,object>)obj)[key];
+            Require((string)field(field(field(init,"params"),"clientInfo"),"version")==typeof(Program).Assembly.GetName().Version.ToString(3),
+                "Codex client version matches the running assembly");
             Require(quotas.Enabled&&state.HoverQuota&&pets.All(Blank),"quota adapters, offline fixtures and preferences");
             var utc=DateTime.UtcNow;
             var w=new QuotaWindow{Remaining=0,ResetUtc=utc.AddSeconds(1)};

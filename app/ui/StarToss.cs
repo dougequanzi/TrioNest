@@ -17,9 +17,16 @@ namespace Nest {
             Y=from.Y+(to.Y-from.Y)*f-lift*arc;
             Spin=(leg+f)*360.0/168;
         }
-        internal static bool Right(float x,float partner,int height){
-            // When sprites overlap, keep both on their original side instead of crossing wrists.
-            return partner-x>=.76f*height;
+        internal static bool Right(float x,float partner,int id,int other){
+            // Even at close range the receiver turns toward the other pet. Break
+            // ties consistently for a pair on the same vertical line.
+            return partner>x || (partner==x && id<other);
+        }
+        internal static string Pose(bool right){return right?"pass_right":"pass_left";}
+        internal static bool Holding(string pose){return pose=="pass_right"||pose=="pass_left";}
+        internal static int Size(int height,double timeLeft){
+            // The centre must follow the lower tip as the final star shrinks.
+            return (int)(height*.23*Math.Max(0,Math.Min(1,timeLeft/.45)));
         }
     }
 }

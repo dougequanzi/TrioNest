@@ -28,6 +28,7 @@ namespace Nest {
             Draw();Save();
         }
         void ChangeMode(Mode m){
+            if(m==Mode.Focus)PauseWatch("专注模式");
             PauseWork();EndHover();
             CancelScene();state.Mode=m;
             foreach(var p in pets)if(!p.Asleep)p.Stop(now);
@@ -72,6 +73,7 @@ namespace Nest {
             Save();
         }
         void SetVisible(int id,bool visible){
+            if(!visible)LeaveInvite(id);
             ResetActor(id);EndHover();
             CancelScene();
             var p=pets[id];p.Pref.Hidden=!visible;
@@ -83,6 +85,7 @@ namespace Nest {
             Draw();Save();
         }
         void SetHidden(bool hidden){
+            if(hidden)PauseWatch("已隐藏室友");
             PauseWork();EndHover();
             Release(false);CancelScene();state.Hidden=hidden;
             foreach(var p in pets){
@@ -98,6 +101,7 @@ namespace Nest {
             ResizePets(false);Draw();Save();
         }
         void Solo(int i,string act) {
+            if(act=="sleep")LeaveInvite(i);
             var p=pets[i];
             CancelScene();p.Stop(now);
             if(!Shown(p))ResetActor(i);
@@ -126,6 +130,7 @@ namespace Nest {
             Draw();
         }
         void SleepAll(bool sleep){
+            if(sleep)EndWatch();
             CancelScene();
             foreach(var p in pets.Where(Shown)){
                 p.Stop(now);
@@ -138,6 +143,7 @@ namespace Nest {
             var p=pets[i];
             if(!Shown(p))return "休息中";
             if(p.OnDuty!=JobState.Unknown)return WorkArt.Label(p.OnDuty);
+            if(Watching(p))return "陪看中";
             switch(p.Act){
                 case "work":case "rush":return "努力赶稿";
                 case "pass":return "传星星";
@@ -186,6 +192,7 @@ namespace Nest {
             bool some=pets.Any(Shown), all=CanTheatre();
             Item(list,"生活手账   /   "+Art.Names[id],Notebook);
             Item(list,"工作手账",OpenBook);
+            WatchMenu(list);
             Item(list,"动作图鉴",OpenGallery);
             var own=Item(list,"和"+Art.Names[id]+"玩",null).DropDownItems;
             Item(own,"打个招呼",()=>Solo(id,"greet"));
@@ -209,13 +216,14 @@ namespace Nest {
                 Item(invite,"和"+Art.Names[k]+"传星星",()=>Invite(id,k,"pass"),false,can);
                 Item(invite,"分一碗饭给"+Art.Names[k],()=>Invite(id,k,"share"),false,can);
                 Item(invite,"和"+Art.Names[k]+"一起看书",()=>Invite(id,k,"read"),false,can);
-                if(id==2&&k==0)Item(invite,"拿星星逗肥龙",()=>Invite(id,k,"tease"),false,can);
+                if(id==2&&k==0)Item(invite,"拿星星逗"+Art.Names[0],()=>Invite(id,k,"tease"),false,can);
             }
             var play=Item(list,"一起玩",null,false,some&&!Focused).DropDownItems;
             Item(play,"传星星   /   这一球，轻一点",()=>Stars(false),false,pets.Any(b=>Shown(b)&&!b.Asleep&&!b.SleepCue));
             bool awake=pets.Any(b=>Shown(b)&&!b.Asleep&&!b.SleepCue);
             Item(play,"一起干饭",()=>Together("eat"),false,awake);
             Item(play,"各忙各的",()=>Together("personal"),false,awake);
+            Item(play,"情绪彩排",OpenEmotions);
             Item(play,"工作互动彩排",OpenStudio);
             Item(play,"睡前彩排   /   不记入习惯",Rehearse);
             Item(play,"来段小剧场",()=>Theatre(false),false,all);

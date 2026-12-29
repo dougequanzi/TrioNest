@@ -21,19 +21,20 @@ namespace Nest {
         readonly int[] page=new int[3];
         readonly QuotaHub.View[] current=new QuotaHub.View[3];
         long painted=-1;
-        internal WorkBook(Art assets,QuotaHub feed,ActivityHub activityFeed,int[] bindings,Action<bool> toggle,Action<bool> setActivity,Func<bool> showCare,Func<bool> canInteract,Action<bool> changeCare,Func<string> getCaption,Action openStudio,Action openJournal,bool sample){
+        internal WorkBook(Art assets,QuotaHub feed,ActivityHub activityFeed,int[] bindings,Action<bool> toggle,Action<bool> setActivity,Func<bool> showCare,Func<bool> canInteract,Action<bool> changeCare,Func<string> getCaption,Action openStudio,Action openEmotions,Action openJournal,bool sample){
             art=assets;hub=feed;demo=sample;jobs=activityFeed;sources=bindings;
             careEnabled=showCare;canSocial=canInteract;sceneCaption=getCaption;
             Text="三小只同居屋    工作手账";BackColor=LedgerPaint.Paper;
             AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;
             FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=MinimizeBox=ShowIcon=false;
             DoubleBuffered=true;Canvas(918,690);
-            Key("生活手账",168,19,105,34,openJournal,false);
-            Key("互动彩排",282,19,105,34,openStudio,false);
-            care=Key("室友关照 · 开",395,18,120,36,delegate{changeCare(!careEnabled());Pulse(true);},false);
-            activity=Key("状态联动 · 开",523,18,123,36,delegate{setActivity(!jobs.Enabled);Pulse(true);},false);
-            link=Key("额度联动 · 开",654,18,123,36,delegate{toggle(!hub.Enabled);Pulse(true);},false);
-            refresh=Key("刷新全部",786,18,110,36,RefreshAll,true);
+            Key("生活手账",161,19,91,34,openJournal,false);
+            Key("互动彩排",258,19,91,34,openStudio,false);
+            Key("情绪彩排",355,19,91,34,openEmotions,false);
+            care=Key("室友关照 · 开",453,19,115,34,delegate{changeCare(!careEnabled());Pulse(true);},false);
+            activity=Key("状态联动 · 开",574,19,115,34,delegate{setActivity(!jobs.Enabled);Pulse(true);},false);
+            link=Key("额度联动 · 开",695,19,115,34,delegate{toggle(!hub.Enabled);Pulse(true);},false);
+            refresh=Key("刷新全部",816,19,84,34,RefreshAll,true);
             for(int i=0;i<3;i++){
                 int id=i;
                 more[i]=Key("下一页",210+i*296,597,79,27,delegate{

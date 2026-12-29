@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 namespace Nest
 {
     // Asset keys are logical names ("sit", "work_1"), never sprite indices.
-    internal sealed class Art : IDisposable
+    internal sealed partial class Art : IDisposable
     {
         internal static readonly string[] Names = { "肥龙", "肥鱼", "猫猫" };
         internal static readonly Color[] Accent = {
@@ -24,10 +24,14 @@ namespace Nest
         internal static readonly string[] PoseKeys = {
             "idle","move_right_1","drag","sleep","happy","sit","blink","move_right_2",
             "move_left_1","move_left_2","drowsy","wave_greet","work_1","work_2","rush_cheer",
-            "eat_1","eat_2","pass_star","talk","confused","pout_shy","laugh_big","focus_quiet","signature_idle"
+            "eat_1","eat_2","pass_star","talk","confused","pout_shy","laugh_big","focus_quiet","signature_idle",
+            "watch_up","lean_in","startled","relief","look_left","look_right",
+            "cover_eyes","peek","teary","clap","hug","comfort",
+            "popcorn","snack","point","stretch","rub_eyes","doze","pass_left","pass_right"
         };
         internal static readonly string[] PropKeys = {
-            "prop_star_gold","prop_bowl_rice","prop_cloud_spirit","prop_cloud_panic","prop_laptop","prop_question"
+            "prop_star_gold","prop_bowl_rice","prop_cloud_spirit","prop_cloud_panic","prop_laptop","prop_question",
+            "prop_cloud_happy","prop_cloud_curious","prop_cloud_scared","prop_cloud_tearful","prop_cloud_angry","prop_cloud_sleepy"
         };
 
         private static Stream Asset(string key)
@@ -76,7 +80,7 @@ namespace Nest
                 g.DrawString(s, f, b, r, sf);
         }
 
-        // These property names mirror assets_v2/skin_manifest.json (v0.2).
+        // These property names mirror assets_v2/skin_manifest.json (v0.4, with v0.2 support).
         private sealed class Manifest
         {
             public string schema_version { get; set; }
@@ -100,10 +104,11 @@ namespace Nest
             public Dictionary<string, string> fallbacks { get; set; }
             public Frame[] poses { get; set; }
 
+            internal bool KeepCustomStyle;
             internal readonly Dictionary<string, Frame> ByName = new Dictionary<string, Frame>();
         }
 
-        private sealed class Frame : IDisposable
+        private sealed class Frame
         {
             public string id { get; set; }
             public string file { get; set; }
@@ -121,69 +126,191 @@ namespace Nest
             public int bubble_anchor_x { get; set; }
             public int bubble_anchor_y { get; set; }
             public int opaque_pixels { get; set; }
+            public bool baked_cloud { get; set; }
+            public int palm_x { get; set; }
+            public int palm_y { get; set; }
+            public int tip_x { get; set; }
+            public int tip_y { get; set; }
+
+            private bool checkedPack, custom;
+            private readonly Point?[] fallbackHands = new Point?[2];
 
             private Bitmap image;
             private Rectangle extent;
+            internal LinkedListNode<Frame> Node;
+            internal int Bytes { get { return extent.Width * extent.Height * 4; } }
 
-            // Decode only on first use. Keep a cropped, premultiplied copy, with
-            // padding for bicubic interpolation. The resource stream can then close.
-            private void Load(CustomContent pack)
+            // Cache a negative lookup, never a second copy of the PNG. Eviction
+            // resets successful overrides so a reload revalidates them as well.
+            internal bool HasCustom(Art art)
             {
-                byte[] png = pack.Png(file, canvas_w);
-                if (png != null)
+                lock (art.recent)
                 {
+                    if (checkedPack) return custom;
+                    art.EnsureOpen();
+                    checkedPack = true;
+                    byte[] png = art.pack.Png(file, canvas_w);
+                    if (png == null) return false;
                     try
                     {
-                        using (var stream = new MemoryStream(png, false)) Decode(stream);
-                        if (HasInk()) return;
-                        Dispose();
+                        using (var stream = new MemoryStream(png, false))
+                            return custom = Decode(art, stream, true);
                     }
-                    catch (Exception) { Dispose(); } // Invalid PNGs may also cause GDI+ OutOfMemoryException.
+                    catch (Exception) { return false; } // GDI+ may also reject invalid PNGs with OutOfMemoryException.
                 }
-                using (var stream = Asset(file)) Decode(stream);
+            }
+
+            // The caller holds recent until DrawImage or the last GetPixel
+            // returns. Neither a Bitmap nor a cache node escapes to the UI.
+            private void Load(Art art)
+            {
+                art.EnsureOpen();
+                if (image == null)
+                {
+                    if (!HasCustom(art)) using (var stream = Asset(file)) Decode(art, stream, false);
+                }
+                else if (art.recent.First != Node)
+                {
+                    art.recent.Remove(Node);
+                    art.recent.AddFirst(Node);
+                }
+            }
+
+            // A legacy standing sprite has no labelled hands. Pick a solid edge
+            // near the waist, on the requested side, once per direction.
+            internal Point NeutralEdge(Art art, bool right)
+            {
+                lock (art.recent)
+                {
+                    int slot = right ? 1 : 0;
+                    if (!fallbackHands[slot].HasValue)
+                    {
+                        Load(art);
+                        fallbackHands[slot] = FindEdge(right);
+                    }
+                    return fallbackHands[slot].Value;
+                }
+            }
+
+            private Point FindEdge(bool right)
+            {
+                var box = Rectangle.Intersect(extent, new Rectangle(hit_x, hit_y, hit_w, hit_h));
+                int row = box.Top + (int)(box.Height * .62);
+                for (int d = 0; d < box.Height; d++)
+                    for (int y = row - d; y <= row + d; y += Math.Max(1, 2*d))
+                    {
+                        if (y < box.Top || y >= box.Bottom) continue;
+                        for (int i = 0; i < box.Width; i++)
+                        {
+                            int x = right ? box.Right - 1 - i : box.Left + i;
+                            if (image.GetPixel(x-extent.X,y-extent.Y).A < 128) continue;
+                            return new Point(x,y);
+                        }
+                    }
+                return new Point(anchor_x, row);
+            }
+
+            internal bool Covers(int x,int y)
+            {
+                return x >= hit_x && x < hit_x + hit_w && y >= hit_y && y < hit_y + hit_h;
             }
 
             // An invisible custom idle sprite would make it impossible to grab the pet.
-            private bool HasInk()
+            private bool HasInk(Bitmap candidate)
             {
                 var area = Rectangle.Intersect(extent, new Rectangle(hit_x, hit_y, hit_w, hit_h));
                 for (int y = area.Top; y < area.Bottom; y += 2)
                     for (int x = area.Left; x < area.Right; x += 2)
-                        if (image.GetPixel(x - extent.X, y - extent.Y).A >= 128) return true;
+                        if (candidate.GetPixel(x - extent.X, y - extent.Y).A >= 128) return true;
                 return false;
             }
 
-            private void Decode(Stream stream)
+            private bool Decode(Art art, Stream stream, bool checkInk)
             {
-                using (var src = new Bitmap(stream))
+                Bitmap candidate = null;
+                try
                 {
-                    extent = new Rectangle(bbox_x, bbox_y, bbox_w, bbox_h);
-                    if (extent.IsEmpty || extent.Width <= 0 || extent.Height <= 0 ||
-                        !new Rectangle(Point.Empty, src.Size).Contains(extent))
-                        throw new InvalidDataException("素材范围无效 " + file);
-                    extent.Inflate(4, 4);
-                    extent.Intersect(new Rectangle(Point.Empty, src.Size));
-                    image = New(extent.Width, extent.Height);
-                    using (var g = Graphics.FromImage(image))
+                    using (var src = new Bitmap(stream))
                     {
-                        g.CompositingMode = CompositingMode.SourceCopy;
-                        // Explicit pixel rectangles avoid implicit 96 -> 144 DPI scaling on WinForms.
-                        g.DrawImage(src, new Rectangle(-extent.X,-extent.Y,src.Width,src.Height),
-                            0,0,src.Width,src.Height,GraphicsUnit.Pixel);
+                        extent = new Rectangle(bbox_x, bbox_y, bbox_w, bbox_h);
+                        if (extent.Width <= 0 || extent.Height <= 0 ||
+                            !new Rectangle(Point.Empty, src.Size).Contains(extent))
+                            throw new InvalidDataException("素材范围无效 " + file);
+                        extent.Inflate(4, 4); // padding for bicubic interpolation
+                        extent.Intersect(new Rectangle(Point.Empty, src.Size));
+                        art.TrimTo(CacheLimit - Bytes);
+                        candidate = New(extent.Width, extent.Height);
+                        using (var g = Graphics.FromImage(candidate))
+                        {
+                            g.CompositingMode = CompositingMode.SourceCopy;
+                            // Explicit pixel rectangles avoid implicit 96 -> 144 DPI scaling on WinForms.
+                            g.DrawImage(src, new Rectangle(-extent.X,-extent.Y,src.Width,src.Height),
+                                0,0,src.Width,src.Height,GraphicsUnit.Pixel);
+                        }
                     }
+                    if (checkInk && !HasInk(candidate)) return false;
+                    if (Node == null) Node = new LinkedListNode<Frame>(this);
+                    art.recent.AddFirst(Node);
+                    image = candidate;
+                    candidate = null;
+                    art.CachedBytes += Bytes;
+                    art.PeakBytes = Math.Max(art.PeakBytes, art.CachedBytes);
+                    art.DecodeCount++;
+                    return true;
+                }
+                finally
+                {
+                    if (candidate != null) candidate.Dispose();
                 }
             }
 
-            internal void Paint(CustomContent pack, Graphics g, float left, float top, float scale)
+            internal void Paint(Art art, Graphics g, float left, float top, float scale)
             {
-                if (image == null) Load(pack);
-                g.DrawImage(image, new RectangleF(left + extent.X * scale, top + extent.Y * scale,
-                    extent.Width * scale, extent.Height * scale), new RectangleF(0, 0, extent.Width, extent.Height), GraphicsUnit.Pixel);
+                lock (art.recent)
+                {
+                    Load(art);
+                    g.DrawImage(image, new RectangleF(left + extent.X * scale, top + extent.Y * scale,
+                        extent.Width * scale, extent.Height * scale), new RectangleF(0, 0, extent.Width, extent.Height), GraphicsUnit.Pixel);
+                }
             }
 
-            public void Dispose()
+            internal void Release()
             {
-                if (image != null) { image.Dispose(); image = null; }
+                image.Dispose();
+                image = null;
+                if (custom)
+                {
+                    checkedPack = custom = false;
+                    fallbackHands[0] = fallbackHands[1] = null;
+                }
+            }
+        }
+
+        // Per skin, shared by all views. One complete built-in gallery page
+        // costs up to 13.7 MiB, leaving room for active pets and their props.
+        // Charge the actual padded 32bpp PARGB pixel buffer, not the PNG size.
+        internal const int CacheLimit = 20 * 1024 * 1024;
+        private readonly LinkedList<Frame> recent = new LinkedList<Frame>();
+        private bool disposed;
+        internal int CachedBytes { get; private set; }
+        internal int PeakBytes { get; private set; }
+        internal int DecodeCount { get; private set; }
+        internal int CachedFrames { get { return recent.Count; } }
+
+        private void EnsureOpen()
+        {
+            if (disposed) throw new ObjectDisposedException("Art");
+        }
+
+        private void TrimTo(int limit)
+        {
+            if (limit < 0) throw new InvalidDataException("素材大小超出缓存上限");
+            while (CachedBytes > limit)
+            {
+                Frame oldest = recent.Last.Value;
+                recent.RemoveLast();
+                CachedBytes -= oldest.Bytes;
+                oldest.Release();
             }
         }
 
@@ -204,9 +331,9 @@ namespace Nest
         }
 
         // The built-in manifest is also the allowlist for all IDs and relative asset paths.
-        private static bool ValidFrames(Frame[] frames, Frame[] original)
+        private static bool ValidFrames(Frame[] frames, Frame[] original, int count)
         {
-            if (frames == null || frames.Length != original.Length) return false;
+            if (frames == null || frames.Length != count || count > original.Length) return false;
             for (int i = 0; i < frames.Length; i++)
             {
                 Frame f = frames[i], basis = original[i];
@@ -217,6 +344,20 @@ namespace Nest
                     !InBounds(f.hit_x, f.hit_w, side) || !InBounds(f.hit_y, f.hit_h, side) ||
                     !InBounds(f.anchor_x, 1, side) || !InBounds(f.bubble_anchor_x, 1, side) ||
                     !InBounds(f.bubble_anchor_y, 1, side)) return false;
+                f.baked_cloud = basis.baked_cloud;
+                if (basis.palm_y > 0 && (!f.Covers(f.palm_x, f.palm_y) ||
+                    (f.palm_x < f.anchor_x) != (basis.palm_x < basis.anchor_x) || f.palm_x == f.anchor_x)) return false;
+                if (basis.tip_y > 0)
+                {
+                    // A v0.2 manifest predates the labelled bottom point.
+                    if (f.tip_y == 0 && f.tip_x == 0)
+                    {
+                        f.tip_x = f.bbox_x + f.bbox_w/2;
+                        f.tip_y = f.bbox_y + f.bbox_h - 1;
+                    }
+                    if (f.tip_x < f.bbox_x || f.tip_x >= f.bbox_x + f.bbox_w ||
+                        f.tip_y < f.bbox_y || f.tip_y >= f.bbox_y + f.bbox_h) return false;
+                }
             }
             return true;
         }
@@ -230,12 +371,13 @@ namespace Nest
             try
             {
                 Manifest m = json.Deserialize<Manifest>(text);
-                if (m == null || m.schema_version != basis.schema_version || m.canvas_spec == null ||
+                bool legacy = m != null && m.schema_version == "0.2";
+                if (m == null || (!legacy && m.schema_version != basis.schema_version) || m.canvas_spec == null ||
                     m.canvas_spec.character_canvas_px != basis.canvas_spec.character_canvas_px ||
                     m.canvas_spec.prop_canvas_px != basis.canvas_spec.prop_canvas_px ||
                     m.canvas_spec.character_baseline_y != basis.canvas_spec.character_baseline_y ||
                     m.canvas_spec.character_reference_height_px != basis.canvas_spec.character_reference_height_px ||
-                    m.characters == null || m.characters.Count != Keys.Length || !ValidFrames(m.props, basis.props))
+                    m.characters == null || m.characters.Count != Keys.Length || !ValidFrames(m.props, basis.props, legacy ? 6 : PropKeys.Length))
                     return basis;
                 foreach (string key in Keys)
                 {
@@ -243,7 +385,7 @@ namespace Nest
                     if (!m.characters.TryGetValue(key, out actor) || actor == null ||
                         !Regex.IsMatch(actor.name ?? "", @"\A[\p{L}\p{Nd}]{1,3}\z") ||
                         !Regex.IsMatch(actor.accent_color ?? "", @"\A#[0-9a-fA-F]{6}\z") ||
-                        !ValidFrames(actor.poses, basis.characters[key].poses)) return basis;
+                        !ValidFrames(actor.poses, basis.characters[key].poses, legacy ? 24 : PoseKeys.Length)) return basis;
                     foreach (Frame f in actor.poses)
                     {
                         var hit = new Rectangle(f.hit_x, f.hit_y, f.hit_w, f.hit_h);
@@ -273,6 +415,9 @@ namespace Nest
                     if (available.Contains(f.file)) actor.ByName.Add(PoseName(f.id), f);
                 if (!actor.ByName.ContainsKey("idle"))
                     throw new InvalidDataException("缺少待机图 " + Keys[i]);
+                // A full PNG-only v0.2 pack may omit skin_manifest.json.
+                // Individual overrides still replace only the supplied frames.
+                actor.KeepCustomStyle = actor.ByName["idle"].HasCustom(this) && actor.ByName["sit"].HasCustom(this);
             }
             foreach (Frame f in m.props)
                 if (available.Contains(f.file)) items.Add(f.id, f);
@@ -281,6 +426,16 @@ namespace Nest
         internal string Resolve(int id, string pose)
         {
             Character a = actors[id];
+            int index = Array.IndexOf(PoseKeys, pose);
+            if (index >= 24)
+            {
+                Frame requested;
+                if (a.ByName.TryGetValue(pose, out requested) &&
+                    (!a.KeepCustomStyle || requested.HasCustom(this))) return pose;
+                string neutral = pose == "pass_left" || pose == "pass_right" ? "idle" : "sit";
+                if (neutral == "sit" && !a.ByName["sit"].HasCustom(this) && a.ByName["idle"].HasCustom(this)) return "idle";
+                return neutral;
+            }
             if (a.ByName.ContainsKey(pose)) return pose;
             string name;
             if (a.fallbacks != null && a.fallbacks.TryGetValue(pose, out name))
@@ -320,30 +475,46 @@ namespace Nest
                                   f.hit_w*s+2,f.hit_h*s+2);
         }
 
-        // Centres of the painted glints above the three palms in 18_pass_star.png.
-        static readonly Point[] glints = { new Point(124,169), new Point(135,265), new Point(101,228) };
-        internal PointF StarHand(int id, float x, float y, int height, bool right)
+        internal bool CanShowCloud(int id, string pose)
         {
-            float s = (float)height / spec.character_reference_height_px;
-            float offset = (glints[id].X - Choose(id, "pass_star").anchor_x) * s;
-            return new PointF(x + (right ? -offset : offset), y + (glints[id].Y - spec.character_baseline_y) * s);
+            if (id != 0 || Array.IndexOf(PoseKeys,pose) < 24 || Resolve(id,pose) != pose) return false;
+            return !Choose(id,pose).baked_cloud;
         }
 
-        internal void Draw(Graphics g, int id, string pose, float x, float y, float h, bool right=false)
+        // The old idle frame already includes the cloud. The two new throw
+        // poses need a separate one, clear of the star at either palm.
+        internal void PassCloud(Graphics g,int id,string pose,float x,float feet,float h)
+        {
+            if (id != 0 || !StarToss.Holding(pose) || !CanShowCloud(id,pose)) return;
+            // Stay near the position in 01_idle. When the right hand rises,
+            // give the star a little room without crossing its arc.
+            bool right = pose == "pass_right";
+            Prop(g,"prop_cloud_happy",x+(right?.50f:.39f)*h,feet-(right?.55f:.68f)*h,.19f*h);
+        }
+
+        internal PointF StarHand(int id, float x, float y, int height, bool right)
+        {
+            Frame f = Choose(id,right ? "pass_right" : "pass_left");
+            Point p = f.palm_y > 0 ? new Point(f.palm_x,f.palm_y) : f.NeutralEdge(this,right);
+            float s = (float)height / spec.character_reference_height_px;
+            return new PointF(x + (p.X - f.anchor_x)*s, y + (p.Y - spec.character_baseline_y)*s);
+        }
+
+        internal PointF StarCenter(int id, float x, float y, int height, bool right, float size)
+        {
+            PointF p = StarHand(id,x,y,height,right);
+            Frame star = items["prop_star_gold"];
+            float s = size / Math.Max(star.bbox_w,star.bbox_h);
+            return new PointF(p.X - (star.tip_x-star.bbox_x-.5f*star.bbox_w)*s,
+                              p.Y - (star.tip_y-star.bbox_y-.5f*star.bbox_h)*s);
+        }
+
+        internal void Draw(Graphics g, int id, string pose, float x, float y, float h)
         {
             var frame = Choose(id, pose);
             float s = h / spec.character_reference_height_px;
-            // All caller coordinates denote feet, including drag and sit. Their
-            // special manifest anchors describe the grab point and seat, not feet.
-            if (right)
-            {
-                var saved = g.Save();
-                g.TranslateTransform(x, y);
-                g.ScaleTransform(-1, 1);
-                frame.Paint(pack, g, -frame.anchor_x * s, -spec.character_baseline_y * s, s);
-                g.Restore(saved);
-            }
-            else frame.Paint(pack, g, x - frame.anchor_x * s, y - spec.character_baseline_y * s, s);
+            // All caller coordinates denote feet, including drag and sit.
+            frame.Paint(this, g, x - frame.anchor_x * s, y - spec.character_baseline_y * s, s);
             if (actors[id].ByName.ContainsKey(pose)) return;
             if (pose == "work_1" || pose == "work_2" || pose == "rush_cheer")
             {
@@ -360,9 +531,13 @@ namespace Nest
         internal void Prop(Graphics g, string key, float x, float y, float size)
         {
             Frame f;
-            if (!items.TryGetValue(key, out f)) return;
+            if (!items.TryGetValue(key, out f))
+            {
+                if (!key.StartsWith("prop_cloud_",StringComparison.Ordinal)) return;
+                f = items[key == "prop_cloud_scared" ? "prop_cloud_panic" : "prop_cloud_spirit"];
+            }
             float s = size / Math.Max(f.bbox_w, f.bbox_h);
-            f.Paint(pack, g, x - (f.bbox_x + .5f * f.bbox_w) * s, y - (f.bbox_y + .5f * f.bbox_h) * s, s);
+            f.Paint(this, g, x - (f.bbox_x + .5f * f.bbox_w) * s, y - (f.bbox_y + .5f * f.bbox_h) * s, s);
         }
 
         internal void SelfTest()
@@ -411,8 +586,11 @@ namespace Nest
 
         public void Dispose()
         {
-            foreach (Character a in actors) foreach (Frame f in a.poses) f.Dispose();
-            foreach (Frame f in items.Values) f.Dispose();
+            lock (recent)
+            {
+                disposed = true;
+                TrimTo(0);
+            }
         }
     }
 }

@@ -13,6 +13,18 @@ namespace Nest {
         internal float ScaleFactor;
         internal Rectangle WorkArea;
         internal string Act="idle",Pose="idle",Expression="idle";
+        // A viewing overlay never becomes a life action, reward, or saved location.
+        internal string WatchPose,WatchCloud;
+        internal Size WatchOffset;
+        internal float WatchLift;
+        internal int WatchShake;
+        string drawnCloud;
+        int drawnShake,drawnBreath;
+        bool drawnBlink;
+        internal Point DisplayFeet {get{return WatchPose!=null&&Free?Feet+WatchOffset:Feet;}}
+        internal void ClearWatching(){
+            WatchPose=WatchCloud=null;WatchOffset=Size.Empty;WatchLift=0;WatchShake=0;
+        }
         internal double NextPersonal, ProtectedUntil, WantsPlay;
         internal double SettleAfter=-1;
         internal string AfterWalk;
@@ -70,6 +82,7 @@ namespace Nest {
             Blink=1.65+i*1.07;Next=7+3*i;NextPersonal=Next;NextNight=18+i*14;
         }
         internal void Start(string action,double now,double seconds) {
+            if(action!="idle")ClearWatching();
             AfterWalk=null;SettleAfter=-1;ProtectedUntil=0;
             Act=action;Expression="idle";Began=now; Until=now+seconds;
             if(action!="walk")Target=X;
@@ -103,10 +116,15 @@ namespace Nest {
             }
             g.Restore(tr);
         }
+        internal static int Breath(double time,int id,int height){
+            return (int)Math.Round(.005*height*(1+Math.Sin(time*(1.62+id*.13)+id*2.1)));
+        }
         // Moving the same pixels costs less than resampling all 512x512 sprites every tick.
-        internal void PaintFrame(Art art,double time,int h,bool focus,bool right){
+        internal void PaintFrame(Art art,double time,int h,bool focus){
             double t=Math.Max(0,time-Began),phase=time*2.5+Id*1.3;
             double bob=0,tilt=0; string pose="idle";
+            bool watching=WatchPose!=null&&Free&&!focus&&OnDuty==JobState.Unknown;
+            Point footAt=watching?DisplayFeet:Feet;
             if(Held){pose="drag";tilt=3.8*Math.Sin(time*5);bob=.009*Math.Sin(phase);}
             else if(Asleep){pose="sleep";bob=.006*(1+Math.Sin(phase*.65));}
             else if(OnDuty!=JobState.Unknown&&!focus&&Act!="duet"){
@@ -115,6 +133,7 @@ namespace Nest {
                 if(OnDuty==JobState.Running)bob=.006*Math.Abs(Math.Sin(14*t));
                 if(pose=="wave_greet"){tilt=2.5*Math.Sin(t*6);bob=.016*Math.Abs(Math.Sin(t*5));}
             }
+            else if(watching){pose=WatchPose;bob=WatchLift;}
             else if(Act=="walk"){
                 int part=(int)(t*4.6)%2;
                 pose=(MovingLeft?"move_left_":"move_right_")+(1+part);
@@ -154,7 +173,7 @@ namespace Nest {
             if(pose=="happy")tilt=3*Math.Sin(t*7)*Math.Max(0,1-t/1.2);
             if(!focus && pose=="idle")bob=.004*(1+Math.Sin(phase));
             double jump=(time-Jump)/.46;
-            if(jump>=0 && jump<1 && !Held && !Asleep && pose!="pass_star")bob+=.115*4*jump*(1-jump);
+            if(!watching && jump>=0 && jump<1 && !Held && !Asleep && !StarToss.Holding(pose))bob+=.115*4*jump*(1-jump);
             int w=(int)Math.Ceiling(1.42*h); if((w&1)!=0)w++;
             if(board==null||board.Width!=w){
                 if(board!=null)board.Dispose();
@@ -163,33 +182,47 @@ namespace Nest {
             int foot=board.Height-(int)Math.Ceiling(.091*h);
             int dy=(int)Math.Round(bob*h);
             int turn=(int)Math.Round(tilt*2);
-            int end=Feet.Y-(int)Math.Round(art.Height(Id,pose,h));
+            int end=footAt.Y-(int)Math.Round(art.Height(Id,pose,h));
             dy=Math.Min(dy,Math.Max(0,end-WorkArea.Top-1));
+            // Stretch the seated drawing by a few whole pixels, anchored at
+            // the feet. Do not speed up the timer or resample on every tick.
+            bool blink=watching&&time>=Blink&&time<Blink+.17&&art.CanWatchBlink(Id,pose);
+            int breath=watching?Math.Min(Math.Max(0,end-WorkArea.Top-1-dy),Breath(time,Id,h)):0;
+            float inhale=1+breath/(float)h;
             int effect=Asleep&&!focus?100+(int)(time*5)%12:
                 ((Act=="pat"||Act=="goodnight")&&pose!="confused"&&time-Love>=0&&time-Love<1.18?(int)((time-Love)*24):-1);
             bool bedsideStar=Id==2&&WaitingCue;
             int code=(turn+20)*200+effect+(bedsideStar?15000:0);
-            var pos=new Point(Feet.X-w/2, Feet.Y-foot-dy);
+            var pos=new Point(footAt.X-w/2, footAt.Y-foot-dy);
             float density=Math.Min(ScaleFactor,h/111f);
             float chipTop=Math.Max(2,foot-art.Height(Id,pose,h)-31*density-(pose=="confused"?h*.12f:0));
             bool chip=OnDuty!=JobState.Unknown&&!focus&&pos.Y+chipTop>=WorkArea.Top+1;
             if(chip)code+=40000*(int)OnDuty;
-            if(right)code=-code-1;
             Pose=pose;
             PointF anchor=art.BubbleAnchor(Id,pose,h);
-            if(right)anchor.X=-anchor.X;
-            Bubble=new Point(Feet.X+(int)Math.Round(anchor.X),Feet.Y+(int)Math.Round(anchor.Y)-dy);
-            if(chip)Bubble=new Point(Feet.X,Math.Min(Bubble.Y,pos.Y+(int)chipTop-2));
-            if(code!=lastId||pose!=lastPose){
+            Bubble=new Point(footAt.X+(int)Math.Round(anchor.X),footAt.Y+(int)Math.Round(anchor.Y*inhale)-dy);
+            if(chip)Bubble=new Point(footAt.X,Math.Min(Bubble.Y,pos.Y+(int)chipTop-2));
+            string cloud=watching&&art.CanShowCloud(Id,pose)?WatchCloud:null;
+            int shake=cloud==null?0:WatchShake;
+            if(code!=lastId||pose!=lastPose||cloud!=drawnCloud||drawnShake!=shake||drawnBlink!=blink||drawnBreath!=breath){
                 pivotY=(int)Math.Round(foot-.45f*h);
                 hitAngle=(float)(turn*.5*Math.PI/180);
                 hitBounds=art.HitBounds(Id,pose,h);
-                if(right)hitBounds.X=-hitBounds.Right;
+                hitBounds.Y*=inhale;hitBounds.Height*=inhale;
                 hitBounds.Offset(0,foot);
                 using(var g=Art.PenBoard(board)){
                     g.Clear(Color.Transparent);
                     var save=g.Save();g.TranslateTransform(w*.5f,foot-.45f*h);g.RotateTransform(turn*.5f);
-                    art.Draw(g,Id,pose,0,.45f*h,h,right);g.Restore(save);
+                    if(breath>0){
+                        g.TranslateTransform(0,.45f*h);
+                        g.ScaleTransform(1,inhale);
+                        g.TranslateTransform(0,-.45f*h);
+                    }
+                    art.Draw(g,Id,pose,0,.45f*h,h);
+                    if(blink)art.DrawWatchBlink(g,Id,0,.45f*h,h);
+                    art.PassCloud(g,Id,pose,0,.45f*h,h);
+                    if(cloud!=null)art.Prop(g,cloud,(.39f+shake*.009f)*h,-.47f*h,.23f*h);
+                    g.Restore(save);
                     if(pose=="confused")
                         art.Prop(g,"prop_question",w*.5f-.39f*h,foot-1.04f*h,.235f*h);
                     if(chip){
@@ -219,7 +252,7 @@ namespace Nest {
                         }
                     }
                 }
-                lastId=code;lastPose=pose;
+                lastId=code;lastPose=pose;drawnCloud=cloud;drawnShake=shake;drawnBlink=blink;drawnBreath=breath;
             }else if(pos==lastPos&&Visible)return;
             Present(board,pos.X,pos.Y);lastPos=pos;if(!Visible)Show();
         }
@@ -229,6 +262,7 @@ namespace Nest {
     internal sealed class Star:Layer {
         Bitmap board;
         internal Star(){Ghost=true;Text="同居屋的小道具";}
+        internal Size SurfaceSize {get{return board.Size;}}
         internal void DrawPreview(Graphics g,Point origin){var at=PointToScreen(Point.Empty);g.DrawImageUnscaled(board,at.X-origin.X,at.Y-origin.Y);}
         internal void At(Art art,float x,float y,int size,double progress,string prop="prop_star_gold"){
             int w=(int)(size*1.57)+4;

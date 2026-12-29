@@ -4,16 +4,14 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
-using System.Runtime.InteropServices;
 using System.Globalization;
-using Microsoft.Win32.SafeHandles;
 using Json = System.Collections.Generic.Dictionary<string,object>;
 
 namespace Nest {
     // A short-lived, private stdio connection. Never open a conversation, request a login,
     // access credential files or publish raw RPC payloads, stderr or account identifiers.
     internal static class CodexQuota {
-        const string Init=@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""trio_nest"",""version"":""2.3.0""},""capabilities"":{""explicitGatewayOauth"":true}}}";
+        internal static readonly string Init=@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""trio_nest"",""version"":"""+typeof(Program).Assembly.GetName().Version.ToString(3)+@"""},""capabilities"":{""explicitGatewayOauth"":true}}}";
         const string Ready=@"{""method"":""initialized""}";
         const string Request=@"{""id"":2,""method"":""account/rateLimits/read"",""params"":{""excludeResetCreditDetails"":true}}";
         static readonly DateTime Epoch=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
@@ -31,26 +29,6 @@ namespace Nest {
             return null;
         }
 
-        // The job handle is held only by the desktop app. This also ends the private
-        // server if the user exits the app in the middle of a network request.
-        [StructLayout(LayoutKind.Sequential)]
-        struct BasicLimits{
-            public long ProcessTime,JobTime;
-            public uint Flags;
-            public UIntPtr MinWorkingSet,MaxWorkingSet;
-            public uint ProcessCount;
-            public UIntPtr Affinity;
-            public uint Priority,Scheduling;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        struct ExtendedLimits{
-            public BasicLimits Limits;
-            public ulong ReadOps,WriteOps,OtherOps,ReadBytes,WriteBytes,OtherBytes;
-            public UIntPtr ProcessMemory,JobMemory,PeakProcessMemory,PeakJobMemory;
-        }
-        [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern SafeFileHandle CreateJobObject(IntPtr attributes,string name);
-        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(SafeFileHandle job,int kind,ref ExtendedLimits limits,int size);
-        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(SafeFileHandle job,IntPtr child);
         static void Send(Process server,string json){
             var data=Encoding.UTF8.GetBytes(json+"\n");
             // JSON lines without a BOM, independent of the machine's console codepage.
@@ -63,7 +41,7 @@ namespace Nest {
         static Json Response(Process server,Stopwatch timer,int id){
             var codec=new JavaScriptSerializer{MaxJsonLength=1048576,RecursionLimit=48};
             while(timer.ElapsedMilliseconds<TimeoutMs){
-                var pending=server.StandardOutput.ReadLineAsync();
+                var pending=ChildJob.Observe(server.StandardOutput.ReadLineAsync());
                 if(!pending.Wait(Math.Max(1,TimeoutMs-(int)timer.ElapsedMilliseconds)))break;
                 string line=pending.Result;
                 if(line==null)throw new EndOfStreamException();
@@ -92,26 +70,17 @@ namespace Nest {
                     RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
                     StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8
                 };
-                using(var job=CreateJobObject(IntPtr.Zero,null))
-                using(var server=new Process{StartInfo=info}){
-                    var limits=new ExtendedLimits();
-                    limits.Limits.Flags=0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-                    if(job.IsInvalid||!SetInformationJobObject(job,9,ref limits,Marshal.SizeOf(limits)))
-                        return QuotaSnapshot.Missing("无法启动独立的 Codex 额度查询");
-                    var timer=Stopwatch.StartNew();
-                    if(!server.Start())throw new IOException();
+                var timer=Stopwatch.StartNew();
+                using(var server=new Process{StartInfo=info})
+                using(var job=new ChildJob(server)){
                     try{
-                        if(!AssignProcessToJobObject(job,server.Handle))throw new IOException();
                         server.BeginErrorReadLine(); // drain diagnostics without storing them
                         Send(server,Init);Response(server,timer,1);
                         Send(server,Ready);Send(server,Request);
                         return Snapshot(Response(server,timer,2));
                     }finally{
                         try{server.StandardInput.Close();}catch(IOException){}
-                        if(!server.WaitForExit(650)){
-                            try{server.Kill();}catch(InvalidOperationException){}
-                            server.WaitForExit(500);
-                        }
+                        server.WaitForExit(650);
                     }
                 }
             }catch(TimeoutException){return QuotaSnapshot.Missing("Codex 查询超时，请稍后刷新");}

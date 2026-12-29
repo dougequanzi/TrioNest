@@ -129,22 +129,31 @@ namespace Nest {
                 UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe),
                 RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
             };
-            using(var child=new Process{StartInfo=info}){
-                if(!child.Start())throw new IOException();
-                try{
+            using(var child=new Process{StartInfo=info})
+                DecodePipes(child,compressed,result,source,1400);
+        }
+        static void DecodePipes(Process child,byte[] compressed,Cursor result,string source,int timeout){
+            Task send=null,read=null;
+            try{
+                using(var job=new ChildJob(child)){
                     child.BeginErrorReadLine();
                     var input=child.StandardInput.BaseStream;
                     var output=child.StandardOutput.BaseStream;
-                    var send=Task.Run(delegate{
+                    send=ChildJob.Observe(Task.Run(delegate{
                         using(input)input.Write(compressed,0,compressed.Length);
-                    });
-                    var read=Task.Run(delegate{
+                    }));
+                    read=ChildJob.Observe(Task.Run(delegate{
                         using(output)Metadata(output,result,source);
-                    });
-                    if(!child.WaitForExit(1400)||!Task.WaitAll(new[]{send,read},250)||child.ExitCode!=0)
-                        throw new InvalidDataException();
-                }finally{
-                    if(!child.HasExited){child.Kill();child.WaitForExit(200);}
+                    }));
+                    if(!child.WaitForExit(timeout))throw new TimeoutException();
+                    if(!Task.WaitAll(new[]{send,read},250)||child.ExitCode!=0)throw new InvalidDataException();
+                }
+            }finally{
+                // Closing the job unblocks both pipes. Bound the drain even when
+                // only one task started, and leave the observer on any late fault.
+                foreach(var pipe in new[]{send,read}){
+                    if(pipe==null||pipe.IsCompleted)continue;
+                    try{pipe.Wait(125);}catch(AggregateException){}
                 }
             }
         }

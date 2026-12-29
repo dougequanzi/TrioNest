@@ -12,10 +12,25 @@ namespace Nest {
         double sinceHover,nextWorkCheck;
         bool restoreBook;
 
+        EmotionStudio emotions;
+        bool restoreEmotions;
+        void OpenEmotions(){
+            if(away)return;
+            EndHover();
+            if(emotions==null||emotions.IsDisposed){
+                emotions=new EmotionStudio(art);
+                var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+                emotions.Location=new Point(area.Left+Math.Max(0,(area.Width-emotions.Width)/2),
+                                            area.Top+Math.Max(0,(area.Height-emotions.Height)/2));
+                emotions.Icon=icon;emotions.TopMost=true;
+            }
+            if(!emotions.Visible)emotions.Show();
+            emotions.Activate();
+        }
         void OpenBook(){
             EndHover();
             if(book==null||book.IsDisposed){
-                book=new WorkBook(art,quotas,jobs,state.Sources,SetLink,ToggleActivity,()=>state.WorkCare,()=>state.Social&&!Focused&&!state.Ghost,SetCare,CareCaption,OpenStudio,delegate{book.Hide();Notebook();},testing);
+                book=new WorkBook(art,quotas,jobs,state.Sources,SetLink,ToggleActivity,()=>state.WorkCare,()=>state.Social&&!Focused&&!state.Ghost,SetCare,CareCaption,OpenStudio,OpenEmotions,delegate{book.Hide();Notebook();},testing);
                 var a=Screen.FromPoint(Cursor.Position).WorkingArea;
                 book.Location=new Point(a.Left+Math.Max(0,(a.Width-book.Width)/2),a.Top+Math.Max(0,(a.Height-book.Height)/2));
                 book.Icon=icon;book.TopMost=true;
@@ -65,8 +80,8 @@ namespace Nest {
         void TrackPointer(Point pt){
             Pet target=null;
             foreach(var p in pets){
-                if(!Shown(p)||!p.Visible||Math.Abs(p.X-pt.X)>p.BodyHeight||
-                   pt.Y>p.Y+.15*p.BodyHeight||pt.Y<p.Y-1.45*p.BodyHeight)continue;
+                if(!Shown(p)||!p.Visible||Math.Abs(p.DisplayFeet.X-pt.X)>p.BodyHeight||
+                   pt.Y>p.DisplayFeet.Y+.15*p.BodyHeight||pt.Y<p.DisplayFeet.Y-1.45*p.BodyHeight)continue;
                 if(WindowFromPoint(pt)==p.Handle&&p.Hit(p.PointToClient(pt))){target=p;break;}
             }
             HoverAt(target,pt);

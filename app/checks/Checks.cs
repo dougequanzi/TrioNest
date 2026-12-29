@@ -33,9 +33,9 @@ namespace Nest {
             switch(step++){
                 case 0:
                     Life.SelfTest();Habits.SelfTest();Member.SelfTest();FullScreen.SelfTest();art.SelfTest();
-                    Require(Art.PoseKeys.Length==24&&Art.PropKeys.Length==6,"all 72 native poses and 6 props rendered");
+                    Require(Art.PoseKeys.Length==44&&Art.PropKeys.Length==12,"all 132 native poses and 12 props rendered");
                     Require(scripts.SelectMany(l=>l).All(s=>s.Poses.Count(k=>k=="talk")==1&&s.Poses[s.Who]=="talk"&&!s.Words.Contains("@")),"story cues and listener expressions");
-                    Require(Art.PropKeys.All(k=>scripts.SelectMany(l=>l).Any(s=>s.Sticker==k)),"all prop stickers assigned to matching dialogue");
+                    Require(Art.PropKeys.Take(6).All(k=>scripts.SelectMany(l=>l).Any(s=>s.Sticker==k)),"original prop stickers assigned to matching dialogue");
                     Require(scripts.Length==28&&cheers.Length==3&&scripts.Concat(cheers).All(l=>l.Length==3&&l.Select(s=>s.Who).OrderBy(x=>x).SequenceEqual(new[]{0,1,2})),"assets, night boundaries, 28 local stories + 3 cheers");
                     Require(pets.All(p=>p.Visible&&p.IsHandleCreated&&p.TopMost&&p.Area.Contains(p.Feet)),"3 visible independent desktop windows, DPI "+pets[0].ScaleFactor);
                     Require(!pets.Any(p=>p.Handle==GetForegroundWindow()),"pets do not grab focus");
@@ -126,15 +126,22 @@ namespace Nest {
                     OpenGallery();
                     var tiles=gallery.Controls.OfType<Button>().ToArray();
                     tiles.First(x=>x.Text=="逗小蓝云").PerformClick();
-                    Require(gallery.Visible&&tiles.Count(x=>x.Visible)==28&&tiles.Any(x=>x.Text=="逗小蓝云"&&x.TabStop),"gallery selects pose 24");
+                    Require(gallery.Visible&&tiles.Count(x=>x.Visible)==30&&tiles.Any(x=>x.Text=="逗小蓝云"&&x.TabStop),"gallery selects pose 24");
                     using(var image=Art.New(gallery.Width,gallery.Height)){
                         gallery.DrawToBitmap(image,new Rectangle(Point.Empty,gallery.Size));
                         image.Save("gallery.png",ImageFormat.Png);
                     }
                     tiles.First(x=>x.Text=="肥鱼").PerformClick();
                     Require(tiles.Any(x=>x.Text=="抱鲸鱼玩偶"&&x.TabStop),"gallery keeps pose across pets");
+                    tiles.Single(x=>x.Text.StartsWith("陪看与互动")).PerformClick();
+                    Require(tiles.Count(b=>b.Visible)==26&&tiles.Single(b=>b.Text=="仰看").TabStop,"gallery second page starts at 25");
+                    tiles.Single(x=>x.Text=="向右抛接").PerformClick();
+                    tiles.Single(x=>x.Text=="猫猫").PerformClick();
+                    Require(tiles.Single(x=>x.Text=="向右抛接").TabStop,"selection of pose 44 follows the roommate tab");
+                    SavePanel(gallery,"gallery-watch.png");
                     tiles.First(x=>x.Text=="道具").PerformClick();
-                    Require(tiles.Count(x=>x.Visible)==10&&tiles.Any(x=>x.Text=="问号"&&x.Visible),"six props in gallery");
+                    Require(tiles.Count(x=>x.Visible)==16&&tiles.Any(x=>x.Text=="睡着云"&&x.Visible),"all twelve props in gallery");
+                    SavePanel(gallery,"gallery-props.png");
                     gallery.Close();
                     foreach(var p in pets){p.Stop(now);p.Next=0;}
                     c.Target=c.X-h*.45f;c.Start("walk",now,10);
@@ -160,7 +167,9 @@ namespace Nest {
                     }
                     Require(pets.All(p=>!p.Bedtime&&p.Life.Observations=="")&&d.Life.LastNight==mark,"six simulated minutes of autonomous activity without learning");
                     StoryPreview();Preview();CheckHouse();CheckResident();CheckQuotas();CheckActivity();CheckCare();
-                    CheckBindings();CheckDiagnostics();CheckCustom();CheckStarHands();
+                    CheckBindings();CheckDiagnostics();CheckCustom();CheckArtCache();CheckEmotions();CheckStarHands();
+                    CheckWatchFeatures();CheckWatchWindow();CheckWatchLife();CheckWatchControl();CheckWatchPanel();CheckWatchBreath();
+                    if(Environment.GetCommandLineArgs().Contains("--watch-test"))CheckWatchCapture();
                     report.AppendLine("PASS  isolated profile, no external API. Assets rendered via Art.Draw");
                     File.WriteAllText("test-result.txt",report.ToString());
                     foreach(string suffix in new[]{"",".bak",".tmp"})File.Delete(Path.Combine(testDir,"home.json"+suffix));
@@ -208,16 +217,16 @@ namespace Nest {
             foreach(var p in pets){
                 p.Stop(now);p.Next=p.NextPersonal=now;
                 Animate(p,.1,new DateTime(2027,1,20,15,0,0));
-                p.PaintFrame(art,now,h,false,false);
+                p.PaintFrame(art,now,h,false);
                 Require(p.Pose=="signature_idle","autonomous signature "+p.Id);
                 foreach(var key in new[]{"move_right","move_left","work","eat"}){
                     bool walk=key.StartsWith("move");
                     p.Start(walk?"walk":key,now,10);
                     p.MovingLeft=key=="move_left";
-                    p.PaintFrame(art,now,h,false,false);
+                    p.PaintFrame(art,now,h,false);
                     bool first=p.Pose==key+"_1";
                     double dt=walk?.27:key=="eat"?.52:p.Id==0?1.8:.31;
-                    p.PaintFrame(art,now+dt,h,false,false);
+                    p.PaintFrame(art,now+dt,h,false);
                     Require(first&&p.Pose==key+"_2","two original "+key+" poses "+p.Id);
                 }
             }
@@ -231,7 +240,7 @@ namespace Nest {
                 Art.Word(g,"三小只同居屋",38,ink,new RectangleF(0,25,1200,60),true);
                 Art.Word(g,extra?"肥龙、肥鱼和猫猫     /     新动作手记":"离线试住版     /     肥龙、肥鱼和猫猫的桌面日常",19,Color.FromArgb(103,98,141),new RectangleF(0,86,1200,31),false);
                 string[] headings={"开工啦","一起干饭","这一球，轻一点","晚安，明天见"};
-                string[][] poses={new[]{"rush_cheer","rush_cheer","rush_cheer"},new[]{"eat_1","eat_2","eat_1"},new[]{"sleep","pass_star","pass_star"},new[]{"sleep","drowsy","sleep"}};
+                string[][] poses={new[]{"rush_cheer","rush_cheer","rush_cheer"},new[]{"eat_1","eat_2","eat_1"},new[]{"sleep","pass_right","pass_left"},new[]{"sleep","drowsy","sleep"}};
                 if(extra){
                     headings=new[]{"各忙各的","到底是谁偷吃了？","再摸一下试试","一起看会儿书"};
                     poses=new[]{new[]{"signature_idle","signature_idle","signature_idle"},new[]{"talk","pout_shy","laugh_big"},

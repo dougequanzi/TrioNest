@@ -16,6 +16,7 @@ namespace Nest {
         }
         void PollForeground(bool covered,double wall){
             if(covered){
+                PauseWatch("全屏避让");
                 clearSince=-1;
                 if(!away&&grabbed==null&&!menu.Visible)SetAway(true);
             }else if(away){
@@ -24,10 +25,15 @@ namespace Nest {
             }
         }
         void SetAway(bool hide){
+            if(hide)PauseWatch("全屏避让");
             if(hide==away)return;
             away=hide;clearSince=-1;
             if(hide){
                 EndHover();Interrupted();
+                restoreWatchPanel=watchPanel!=null&&!watchPanel.IsDisposed&&watchPanel.Visible;
+                if(restoreWatchPanel)watchPanel.Hide();
+                restoreEmotions=emotions!=null&&!emotions.IsDisposed&&emotions.Visible;
+                if(restoreEmotions)emotions.Hide();
                 restoreStudio=InStudio;
                 if(restoreStudio)studio.Hide();
                 restoreBook=book!=null&&!book.IsDisposed&&book.Visible;
@@ -43,7 +49,9 @@ namespace Nest {
                 if(restoreGallery&&gallery!=null&&!gallery.IsDisposed&&!gallery.Visible)gallery.RestorePanel();
                 if(restoreBook&&book!=null&&!book.IsDisposed&&!book.Visible)book.RestorePanel();
                 if(restoreStudio&&studio!=null&&!studio.IsDisposed&&!studio.Visible)studio.RestorePanel();
-                restoreStudio=restoreBook=restoreJournal=restoreGallery=false;
+                if(restoreEmotions&&emotions!=null&&!emotions.IsDisposed&&!emotions.Visible)emotions.RestorePanel();
+                if(restoreWatchPanel&&watchPanel!=null&&!watchPanel.IsDisposed&&!watchPanel.Visible)watchPanel.RestorePanel();
+                restoreWatchPanel=restoreEmotions=restoreStudio=restoreBook=restoreJournal=restoreGallery=false;
                 nextSocial=Math.Max(nextSocial,now+15);
                 nextAutoChat=Math.Max(nextAutoChat,now+30);
                 Draw();
@@ -88,7 +96,7 @@ namespace Nest {
             // Let the sprite span the join between monitors while captured.
             // Only the release is clamped to the work area under the pointer.
             p.DragAt(target);
-            p.PaintFrame(art,now,p.BodyHeight,Focused,false);
+            p.PaintFrame(art,now,p.BodyHeight,Focused);
         }
     }
 }

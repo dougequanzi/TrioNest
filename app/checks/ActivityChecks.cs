@@ -195,7 +195,7 @@ namespace Nest {
                     LedgerPaint.Fill(g,Color.White,x+8,y+8,w-16,row-16,unit*.19f);
                     int foot=y+row-(int)(unit*.20);
                     p.OnDuty=show[n];p.WorkBegan=now-(show[n]==JobState.Done?2.1:0);
-                    p.PaintFrame(art,now,p.BodyHeight,false,false);
+                    p.PaintFrame(art,now,p.BodyHeight,false);
                     p.DrawPreview(g,new Point(p.Feet.X-x-w/2,p.Feet.Y-foot));
                     if(show[n]!=JobState.Unknown){
                         balloon.Say(id,WorkArt.Line(id,s),p.ScaleFactor*.87f,null);

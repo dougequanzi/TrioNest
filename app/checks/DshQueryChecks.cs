@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Diagnostics;
+using System.Text;
+using System.Windows.Forms;
 using System.IO;
 
 namespace Nest {
@@ -9,8 +12,37 @@ namespace Nest {
     }
 
     internal sealed partial class DshActivity {
+        // Synthetic process for exercising pipe shutdown without invoking dsh or zstd.
+        internal static int PipeFixture(string mode){
+            if(mode=="blocked"){System.Threading.Thread.Sleep(5000);return 2;}
+            if(mode!="ready")return 1;
+            try{
+                using(var input=Console.OpenStandardInput())input.CopyTo(Stream.Null);
+                byte[] line=Encoding.ASCII.GetBytes("{\"type\":\"turn/start\",\"seq\":1,\"time\":1700000000001,\"data\":{\"turn\":1}}\n");
+                using(var output=Console.OpenStandardOutput())output.Write(line,0,line.Length);
+                return 0;
+            }catch(IOException){return 2;}
+        }
+        static void CheckPipes(Action<bool,string> require){
+            foreach(var mode in new[]{"ready","blocked"}){
+                var info=new ProcessStartInfo(Application.ExecutablePath,"--test-pipes "+mode){
+                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
+                    RedirectStandardOutput=true,RedirectStandardError=true
+                };
+                var cursor=new Cursor();
+                using(var child=new Process{StartInfo=info}){
+                    bool timeout=false;
+                    try{DecodePipes(child,new byte[MaxInput],cursor,"test",mode=="ready"?4000:300);}
+                    catch(TimeoutException){timeout=true;}
+                    if(mode=="ready")require(!timeout&&cursor.Signal!=null&&cursor.Signal.State==JobState.Running&&child.HasExited,
+                        "dsh private process drains input and delivers valid metadata");
+                    else require(timeout&&child.HasExited&&cursor.Signal==null,"dsh timeout cleans up blocked child and pipes");
+                }
+            }
+        }
         // Exercise the production queue and event parser without requiring a decoder or touching dsh.
         internal static void CheckQueries(Action<bool,string> require){
+            CheckPipes(require);
             var now=Epoch.AddMilliseconds(1800000000000L);
             var reader=new DshActivity();
             var files=new List<Input>();

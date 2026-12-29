@@ -79,6 +79,7 @@ namespace Nest {
         }
         void SocialStep(){
             if(!state.Social||state.Hidden||Focused||scene!=null||speaker>=0||menu.Visible||grabbed!=null||away||NeedsAttention())return;
+            if(watchLife!=null&&watchLife.Paired)return;
             if(TryCare()||now<nextSocial)return;
             nextSocial=now+5;
             var list=Invitations();
@@ -185,11 +186,11 @@ namespace Nest {
                 b.Expression=t<1.6?"happy":t<2.4?"sit":"focus_quiet";
             }else if(scene=="tease"){
                 if(t>=6.4){FinishPlay();return;}
-                a.Expression=t<1.2?"signature_idle":t<3.9?"pass_star":"laugh_big";
+                a.Expression=t<1.2?"signature_idle":t<3.9?StarToss.Pose(HandRight(a)):"laugh_big";
                 b.Expression=t<1.2?"idle":t<2.65?"confused":t<4.5?"pout_shy":"laugh_big";
             }else if(scene=="light"){
                 if(t>=5.6){FinishPlay();return;}
-                a.Expression=t<1?"signature_idle":t<2.4?"pass_star":"sit";
+                a.Expression=t<1?"signature_idle":t<2.4?StarToss.Pose(HandRight(a)):"sit";
             }
         }
         void DrawDuet(){
@@ -208,17 +209,18 @@ namespace Nest {
                 y+=(b.Y-a.Y)*f-h*(.31f+.32f*4*f*(1-f));
                 prop="prop_bowl_rice";size=.31f*h;
             }else if(scene=="tease"&&t>=1.2&&t<3.9){
-                var palm=Hand(a);
+                var palm=Hand(a,(int)size);
                 float f=(float)Math.Sin(Math.Min(1,Math.Max(0,(t-1.4)/2.3))*Math.PI);
                 x=palm.X+(b.X-dir*h*.31f-palm.X)*f;
                 y=palm.Y+(b.Y-.58f*h-palm.Y)*f-.4f*h*(float)Math.Sin(Math.PI*f);
                 spin=f*360/168;
             }else if(scene=="light"&&t>=1){
                 float f=(float)Math.Min(1,(t-1)/1.45);
-                var palm=Hand(a);
+                size=.18f*h;
+                var palm=Hand(a,(int)size);
                 x=palm.X+(b.X-dir*.42f*h-palm.X)*f;
                 y=palm.Y+(b.Y-.12f*h-palm.Y)*f-h*.12f*4*f*(1-f);
-                spin=f;size=.18f*h;
+                spin=f*360/168;
             }else{if(star.Visible)star.Hide();return;}
             var area=a.Area;
             x=Math.Max(area.Left+size*.6f,Math.Min(area.Right-size*.6f,x));

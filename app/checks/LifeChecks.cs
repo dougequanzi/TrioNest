@@ -67,7 +67,7 @@ namespace Nest {
             Require(scene==null&&!star.Visible&&d.Free&&f.Held&&pets.All(Blank),"dragging ends sharing without reward");
             Release(true);
             Invite(2,0,"tease");now+=2;TickScene();Draw();
-            Require(c.Pose=="pass_star"&&d.Pose=="confused"&&star.Visible,"cat teases dragon");
+            Require(c.Pose==StarToss.Pose(HandRight(c))&&d.Pose=="confused"&&star.Visible,"cat teases dragon");
             SetVisible(0,false);Require(!star.Visible&&scene==null&&pets.All(Blank),"hide cancels tease");
             Fresh();Invite(0,1,"read");f.Stop(now);TickScene();
             Require(scene==null&&d.Free&&pets.All(Blank),"participant lost, no stale scene");

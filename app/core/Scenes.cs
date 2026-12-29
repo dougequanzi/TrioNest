@@ -134,31 +134,30 @@ namespace Nest {
             Pet a=players[k%n],b=players[(k+1)%n];
             int h=a.BodyHeight;
             var area=a.WorkArea;
-            pass=new StarToss(k,progress-k,Hand(a),Hand(b),.77f*h,area.Top+.19f*h,n==1?-.20f*h:0);
+            passSize=StarToss.Size(h,Turns*Toss+.78-(now-launch));
+            pass=new StarToss(k,progress-k,Hand(a,passSize),Hand(b,passSize),.77f*h,area.Top+.19f*h,n==1?-.20f*h:0);
             foreach(var p in players)p.Expression="idle";
-            if(pass.Sending)a.Expression="pass_star";
-            if(pass.Receiving)b.Expression="pass_star";
+            if(pass.Sending)a.Expression=StarToss.Pose(HandRight(a));
+            if(pass.Receiving)b.Expression=StarToss.Pose(HandRight(b));
             if(lastTurn!=k&&!pass.Sending&&progress<Turns){lastTurn=k;a.Jump=now;}
         }
         StarToss pass;
+        int passSize;
         bool HandRight(Pet p){
             if(players==null||players.Count<2)return false;
             // Keep one consistent hand through a three-way catch and return.
             int previous=(players.IndexOf(p)+players.Count-1)%players.Count;
-            return StarToss.Right(p.Feet.X,players[previous].Feet.X,p.BodyHeight);
+            return StarToss.Right(p.Feet.X,players[previous].Feet.X,p.Id,players[previous].Id);
         }
-        PointF Hand(Pet p){
-            return art.StarHand(p.Id,p.Feet.X,p.Feet.Y,p.BodyHeight,HandRight(p));
+        PointF Hand(Pet p,int size){
+            return art.StarCenter(p.Id,p.Feet.X,p.Feet.Y,p.BodyHeight,HandRight(p),size);
         }
         void DrawStar(){
             int h=players[0].BodyHeight;
             var area=players[0].WorkArea;
             float x=Math.Max(area.Left+.13f*h,Math.Min(area.Right-.13f*h,pass.X));
-            // The last catch settles in the palm instead of teleporting to the feet.
-            float scale=(float)Math.Min(1,(Turns*Toss+.78-(now-launch))/.45);
-            int size=(int)(h*.23f*scale);
-            if(size<2){star.Hide();return;}
-            star.At(art,x,pass.Y,size,pass.Spin);
+            if(passSize<2){star.Hide();return;}
+            star.At(art,x,pass.Y,passSize,pass.Spin);
         }
     }
 }

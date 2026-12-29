@@ -16,14 +16,25 @@ namespace Nest {
             "待机", "向右走 ①", "被拎起", "睡觉", "开心", "坐下",
             "眨眼", "向右走 ②", "向左走 ①", "向左走 ②", "犯困", "招手",
             "工作 ①", "工作 ②", "催更", "吃饭 ①", "吃饭 ②", "传星星",
-            "说话", "疑惑", "害羞", "大笑", "专注", "专属日常"
+            "说话", "疑惑", "害羞", "大笑", "专注", "专属日常",
+            "仰看","前倾追看","受惊缩肩","松口气","看向左边","看向右边",
+            "捂眼","指缝偷看","泪眼","拍手","抱紧","伸手安慰",
+            "抱爆米花","偷吃","指向上方","伸懒腰","揉眼睛","坐着打盹","向左抛接","向右抛接"
         };
+        internal static string PoseLabel(string pose){
+            int i=Array.IndexOf(Art.PoseKeys,pose);
+            return i<0?"陪看":Poses[i];
+        }
         internal static readonly string[] Signature = { "逗小蓝云", "抱鲸鱼玩偶", "抱星星" };
-        static readonly string[] Props = { "金星星", "米饭", "小蓝云", "慌张的小蓝云", "笔记本电脑", "问号" };
+        static readonly string[] Props = { "金星星", "米饭", "小蓝云", "慌张的小蓝云", "笔记本电脑", "问号",
+            "开心云","好奇云","害怕云","委屈云","生气云","睡着云" };
 
         readonly Art art;
         readonly Tile[] tabs = new Tile[4], tiles = new Tile[Art.PoseKeys.Length];
+        const int PageSize=24;
+        readonly WorkButton[] chapters=new WorkButton[2];
         int page, pose, prop;
+        int Offset {get{return IsProp?0:pose/PageSize*PageSize;}}
         bool IsProp { get { return page == 3; } }
         int Index { get { return IsProp ? prop : pose; } }
         int Count { get { return IsProp ? Art.PropKeys.Length : Art.PoseKeys.Length; } }
@@ -52,6 +63,12 @@ namespace Nest {
                 tile.Click += delegate { Choose(id); };
                 Controls.Add(tile);
             }
+            for(int i=0;i<chapters.Length;i++){
+                int start=i*PageSize;
+                var b=chapters[i]=new WorkButton{Text=i==0?"日常  01–24":"陪看与互动  25–44",BackColor=Paper,Cursor=Cursors.Hand};
+                PlaceControl(b,i==0?199:324,18,i==0?119:163,32);
+                b.Click+=delegate{Choose(start);};Controls.Add(b);
+            }
             SelectPet(startId);LayoutReady();
         }
         protected override void LayoutTiles(){SelectPet(page);}
@@ -72,12 +89,17 @@ namespace Nest {
                 tabs[i].TabStop = page == i;
                 tabs[i].Invalidate();
             }
+            for(int i=0;i<chapters.Length;i++){
+                var b=chapters[i];b.Visible=!IsProp;b.Strong=Offset==i*PageSize;
+                b.AccessibleName=b.Text+(b.Strong?"，当前页":"");b.Invalidate();
+            }
             for (int i = 0; i < tiles.Length; i++) {
-                var tile = tiles[i];
-                tile.Visible = i < Count;
-                if (i >= Count) continue;
-                tile.Bounds = IsProp ? Box(324 + 168*(i%3), 112 + 212*(i/3), 160, 204)
-                                     : Box(324 + 84*(i%6), 112 + 106*(i/6), 76, 98);
+                var tile = tiles[i];int at=i-Offset;
+                bool show=at>=0&&at<PageSize&&i<Count;
+                tile.Visible=show;
+                if(!show){tile.TabStop=false;continue;}
+                tile.Bounds = IsProp ? Box(324 + 126*(at%4), 112 + 141*(at/4), 118, 133)
+                                     : Box(324 + 84*(at%6), 112 + 106*(at/6), 76, 98);
                 tile.Text = Caption(i);
                 Mark(i);
             }
@@ -93,7 +115,8 @@ namespace Nest {
             int previous = Index;
             i = (i + Count) % Count;
             if (IsProp) prop = i; else pose = i;
-            Mark(previous); Mark(i);
+            if(!IsProp&&previous/PageSize!=i/PageSize)SelectPet(page);
+            else{Mark(previous); Mark(i);}
             tiles[i].Focus();
             Invalidate(Box(18,110,294,420));
         }
@@ -134,7 +157,7 @@ namespace Nest {
             using(var ink = new SolidBrush(Ink))
             using(var fmt = new StringFormat {LineAlignment=StringAlignment.Center, FormatFlags=StringFormatFlags.NoWrap})
                 g.DrawString("动作图鉴",font,ink,new RectangleF(57,14,130,40),fmt);
-            Art.Word(g,"72 个动作   ·   6 件道具",13,Muted,new RectangleF(672,18,148,32),false);
+            Art.Word(g,(Art.PoseKeys.Length*3)+" 个动作   ·   "+Art.PropKeys.Length+" 件道具",13,Muted,new RectangleF(622,18,198,32),false);
             Fill(g, Strip, new RectangleF(20,61,800,38), 22);
 
             Fill(g, Strip, new RectangleF(20,114,288,416), 34);
@@ -154,13 +177,15 @@ namespace Nest {
                 12.5f,Muted,new RectangleF(24,476,280,28),false);
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
-            int step = IsProp ? 3 : 6;
+            int step = IsProp ? 4 : 6;
             switch (keyData) {
                 case Keys.Escape: Close(); return true;
                 case Keys.Left: Choose(Index - 1); return true;
                 case Keys.Right: Choose(Index + 1); return true;
                 case Keys.Up: Choose(Index - step); return true;
                 case Keys.Down: Choose(Index + step); return true;
+                case Keys.PageUp: Choose(IsProp?0:Math.Max(0,Index-PageSize));return true;
+                case Keys.PageDown: Choose(IsProp?Count-1:Math.Min(Count-1,Index+PageSize));return true;
                 case Keys.Home: Choose(0); return true;
                 case Keys.End: Choose(Count - 1); return true;
                 case Keys.Control | Keys.Tab:
@@ -203,9 +228,9 @@ namespace Nest {
                 if (tab) Art.Word(g,Text,14,selected ? accent : Muted,box,true);
                 else {
                     bool prop = gallery.IsProp;
-                    gallery.DrawItem(g,id,w/2,prop ? 86 : 38,prop ? 110 : 61);
+                    gallery.DrawItem(g,id,w/2,prop ? 49 : 38,prop ? 73 : 61);
                     Art.Word(g,Text,prop ? 15 : 12.5f,selected ? accent : Ink,
-                        new RectangleF(0,prop ? 151 : 69,w,prop ? 36 : 24),selected);
+                        new RectangleF(0,prop ? 94 : 69,w,prop ? 31 : 24),selected);
                 }
                 if (Focused && ShowFocusCues) {
                     g.ResetTransform();

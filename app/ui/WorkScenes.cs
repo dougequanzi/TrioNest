@@ -16,7 +16,7 @@ namespace Nest {
             t=Math.Max(0,t);
             float dx=bx-ax,dy=by-ay;
             float side=dx>=0?1:-1;
-            float hand=side*Math.Min(.32f*h,.35f*Math.Abs(dx));
+            bool aRight=StarToss.Right(ax,bx,aId,bId);
             string typing=WorkArt.Pose(bId,JobState.Running,t);
             switch(kind){
                 case "delivery":{
@@ -27,6 +27,7 @@ namespace Nest {
                     // Keep the bowl level. At the catch the eating pose supplies its own bowl.
                     float f=(float)Math.Max(0,Math.Min(1,(t-.75)/2));
                     f=f*f*(3-2*f);
+                    float hand=side*Math.Min(.32f*h,.35f*Math.Abs(dx));
                     frame.Prop="prop_bowl_rice";frame.Size=.32f*h;
                     frame.X=ax+dx*f+hand*(1-f)-.035f*h*f;
                     frame.Y=ay+dy*f-h*(.37f-.11f*f+.18f*4*f*(1-f));
@@ -47,22 +48,21 @@ namespace Nest {
                 }
                 case "relay":{
                     if(t>=7.2){frame.Done=true;break;}
-                    frame.A=t<1?"happy":t<2.15?"pass_star":t<4.3?"wave_greet":t<5.4?"happy":"sit";
-                    frame.B=t>=3.55&&t<4.45?"wave_greet":typing;
+                    frame.A=t<1?"happy":t<2.15?StarToss.Pose(aRight):t<4.3?"wave_greet":t<5.4?"happy":"sit";
+                    frame.B=t>=3.42&&t<4.25?StarToss.Pose(!aRight):typing;
                     if(t<1.35||t>=6.85)break;
-                    // Only the duty star changes hands. It settles beside the new worker.
-                    float f=(float)Math.Max(0,Math.Min(1,(t-1.55)/2.1));
-                    f=f*f*(3-2*f);
-                    var palm=art.StarHand(aId,ax,ay,h,StarToss.Right(ax,bx,h));
-                    frame.X=palm.X+(bx-hand-palm.X)*f;
-                    frame.Y=palm.Y+(by-.57f*h-palm.Y)*f-h*.23f*4*f*(1-f);
-                    if(t>3.65){
-                        float land=(float)Math.Min(1,(t-3.65)/1.2);
-                        frame.Y+=h*(.4f*land*land*(3-2*land)-.018f*(float)Math.Sin(5*(t-3.65)));
-                    }
+                    // Hold at both real palms before setting the duty star next to the worker.
                     frame.Prop="prop_star_gold";
-                    frame.Size=.245f*h*(float)Math.Min(1,(6.85-t)/.45);
-                    frame.Spin=f*360/168;
+                    frame.Size=StarToss.Size(h,6.85-t);
+                    var from=art.StarCenter(aId,ax,ay,h,aRight,frame.Size);
+                    var to=art.StarCenter(bId,bx,by,h,!aRight,frame.Size);
+                    var flight=new StarToss(0,(t-1.35)/2.6,from,to,.23f*h,top+.21f*h);
+                    frame.X=flight.X;frame.Y=flight.Y;frame.Spin=flight.Spin;
+                    if(t>3.95){
+                        float land=(float)Math.Min(1,(t-3.95)/1.2);
+                        land=land*land*(3-2*land);
+                        frame.Y+=(by-.22f*h-to.Y)*land;
+                    }
                     break;
                 }
                 case "after":{
@@ -72,18 +72,18 @@ namespace Nest {
                     // Two full rallies. Each receiver reaches out just before the catch.
                     double toss=(t-.85)/1.45;
                     int leg=Math.Min(3,(int)toss);
-                    var a=art.StarHand(aId,ax,ay,h,StarToss.Right(ax,bx,h));
-                    var b=art.StarHand(bId,bx,by,h,StarToss.Right(bx,ax,h));
+                    frame.Size=StarToss.Size(h,7.35-t);
+                    var a=art.StarCenter(aId,ax,ay,h,aRight,frame.Size);
+                    var b=art.StarCenter(bId,bx,by,h,!aRight,frame.Size);
                     bool outbound=leg%2==0;
                     var flight=new StarToss(leg,toss-leg,outbound?a:b,outbound?b:a,(leg<2?.68f:.81f)*h,top+.21f*h);
-                    string send=flight.Sending?"pass_star":leg<2?"happy":"laugh_big";
-                    string receive=flight.Receiving?"pass_star":"idle";
+                    string send=flight.Sending?StarToss.Pose(outbound?aRight:!aRight):leg<2?"happy":"laugh_big";
+                    string receive=flight.Receiving?StarToss.Pose(outbound?!aRight:aRight):"idle";
                     frame.A=outbound?send:receive;
                     frame.B=outbound?receive:send;
                     if(t>=6.65)frame.B="happy";
                     frame.X=flight.X;frame.Y=flight.Y;
                     frame.Prop="prop_star_gold";
-                    frame.Size=.245f*h*(float)Math.Min(1,(7.35-t)/.45);
                     frame.Spin=flight.Spin;
                     break;
                 }

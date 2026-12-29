@@ -28,7 +28,7 @@ namespace Nest {
         readonly Stopwatch watch=new Stopwatch();
         int scene;
         double origin;
-        bool playing=true,ready;
+        bool playing=true,ready,swapped;
         double Position {get{return Math.Min(lengths[scene],origin+watch.Elapsed.TotalSeconds);}}
 
         internal CareStudio(Art art){
@@ -41,6 +41,7 @@ namespace Nest {
                 int index=i;
                 tabs[i]=Key(names[i],21+i*152,62,146,38,delegate{Play(index);},i==0);
             }
+            Key("换位",174,18,70,31,delegate{swapped=!swapped;Invalidate();},false);
             pause=Key("暂停",438,472,88,38,Toggle,true);
             Key("重播",535,472,88,38,delegate{Play(scene);},false);
             LayoutReady();
@@ -147,14 +148,17 @@ namespace Nest {
             LedgerPaint.Label(g,line,14.4f,LedgerPaint.Ink,x+60,129,width-69,40);
         }
         internal void Stage(Graphics g,double t){
-            const float left=195,right=449,feet=399;
+            const float feet=399;
+            float ax=swapped?449:195,bx=swapped?195:449;
             const int height=147;
             int a=first[scene],b=second[scene];
             // Retain the final pose while stopped at the end, before the desktop releases the actors.
-            var frame=Room.WorkStage(art,kinds[scene],a,b,Math.Min(t,lengths[scene]-.001),left,feet,right,feet,height,175);
-            Backdrop(g);Shadow(g,left,feet);Shadow(g,right,feet);
-            art.Draw(g,a,frame.A,left,feet,height,(kinds[scene]=="after"||frame.A=="pass_star")&&StarToss.Right(left,right,height));
-            art.Draw(g,b,frame.B,right,feet,height,(kinds[scene]=="after"||frame.B=="pass_star")&&StarToss.Right(right,left,height));
+            var frame=Room.WorkStage(art,kinds[scene],a,b,Math.Min(t,lengths[scene]-.001),ax,feet,bx,feet,height,175);
+            Backdrop(g);Shadow(g,ax,feet);Shadow(g,bx,feet);
+            art.Draw(g,a,frame.A,ax,feet,height);
+            art.Draw(g,b,frame.B,bx,feet,height);
+            art.PassCloud(g,a,frame.A,ax,feet,height);
+            art.PassCloud(g,b,frame.B,bx,feet,height);
             if(frame.Prop!=null&&frame.Size>0){
                 var state=g.Save();
                 g.TranslateTransform(frame.X,frame.Y);
@@ -162,9 +166,9 @@ namespace Nest {
                 art.Prop(g,frame.Prop,0,0,frame.Size);
                 g.Restore(state);
             }
-            ActorId(g,a,left);ActorId(g,b,right);
+            ActorId(g,a,ax);ActorId(g,b,bx);
             bool reply=t>=3.6;
-            Speech(g,reply?b:a,reply,reply?right:left);
+            Speech(g,reply?b:a,reply,reply?bx:ax);
         }
         protected override void OnPaint(PaintEventArgs e){
             base.OnPaint(e);
@@ -173,7 +177,7 @@ namespace Nest {
             LedgerPaint.Fill(g,violet,24,18,30,30,10);
             g.FillPolygon(Brushes.White,new[]{new PointF(35,26),new PointF(46,33),new PointF(35,40)});
             LedgerPaint.Label(g,"互动彩排",21,LedgerPaint.Ink,60,12,140,42,true);
-            LedgerPaint.Right(g,"仅供彩排，不影响生活和存档",13,LedgerPaint.Muted,220,15,401,38);
+            LedgerPaint.Right(g,"仅供彩排，不影响生活和存档",13,LedgerPaint.Muted,250,15,371,38);
             double t=Position;
             Stage(g,t);
             LedgerPaint.Label(g,names[scene],13.8f,LedgerPaint.Ink,23,463,195,25,true);
