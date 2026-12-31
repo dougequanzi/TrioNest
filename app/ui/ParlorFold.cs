@@ -69,6 +69,7 @@ namespace Nest {
             float furnish=(float)Ease((t-.27)/.15);
             if(furnish>0){
                 Slide(g,lamp,Spec.Lamp,furnish,-9*(1-furnish));
+                Slide(g,deskPad,Spec.DeskPad,furnish,8*(1-furnish));
                 Slide(g,cushion,Spec.Cushion,furnish,8*(1-furnish));
                 Slide(g,desk,Spec.Desk,furnish,TableLift(furnish));
                 Slide(g,table,Spec.Table,furnish,TableLift(furnish));

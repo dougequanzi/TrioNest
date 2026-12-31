@@ -18,6 +18,7 @@ namespace Nest {
         public HousePosition Desktop {get{return desktop;}set{desktop=value??new HousePosition();}}
         public bool Hidden { get; set; }
         public bool Inside { get; set; }
+        public HomePlan Travel {get;set;}
         int seat=-1;
         public int Seat {get{return seat;}set{seat=RoomSeats.Valid(value)?value:-1;}}
         public bool Pinned { get; set; }
@@ -41,7 +42,7 @@ namespace Nest {
             get{return earlier;}
             set{earlier=value==null?new string[0]:value.Where(ValidEntry).Take(2).ToArray();}
         }
-        public Member(){ Life = new Life(); Habits = new Habits(); }
+        public Member(){ Travel=new HomePlan(); Life = new Life(); Habits = new Habits(); }
         internal string[] Entries(){
             return recent==""?new string[0]:new[]{recent}.Concat(earlier).ToArray();
         }
@@ -159,6 +160,7 @@ namespace Nest {
                 if(data.TryGetValue("Pets",out raw)&&raw is object[]){
                     foreach(var pet in ((object[])raw).OfType<Map>()){
                         if(pet.TryGetValue("Desktop",out raw))pet["Desktop"]=HousePosition.FromJson(raw as Map);
+                        pet.TryGetValue("Travel",out raw);pet["Travel"]=HomePlan.Read(raw as Map);
                         if(pet.TryGetValue("Seat",out raw)&&!(raw is int))pet.Remove("Seat");
                         if(!pet.TryGetValue("Inside",out raw))continue;
                         legacy=false;
@@ -202,7 +204,7 @@ namespace Nest {
                 // Never leave forgotten evidence in a manually restored legacy save.
                 var clean=(Map)serializer.DeserializeObject(current);
                 clean.Remove("HouseOnTop");clean.Remove("House");clean.Remove("HouseHidden");clean.Remove("ParlorOpen");
-                foreach(Map pet in (object[])clean["Pets"]){pet.Remove("Inside");pet.Remove("Seat");pet.Remove("Desktop");}
+                foreach(Map pet in (object[])clean["Pets"]){pet.Remove("Inside");pet.Remove("Seat");pet.Remove("Desktop");pet.Remove("Travel");}
                 File.WriteAllText(copy,serializer.Serialize(clean),new UTF8Encoding(false));
             }
             bool legacy;

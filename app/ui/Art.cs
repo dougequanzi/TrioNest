@@ -27,7 +27,8 @@ namespace Nest
             "eat_1","eat_2","pass_star","talk","confused","pout_shy","laugh_big","focus_quiet","signature_idle",
             "watch_up","lean_in","startled","relief","look_left","look_right",
             "cover_eyes","peek","teary","clap","hug","comfort",
-            "popcorn","snack","point","stretch","rub_eyes","doze","pass_left","pass_right"
+            "popcorn","snack","point","stretch","rub_eyes","doze","pass_left","pass_right",
+            "watch_left","watch_right","point_left","comfort_left"
         };
         internal static readonly string[] PropKeys = {
             "prop_star_gold","prop_bowl_rice","prop_cloud_spirit","prop_cloud_panic","prop_laptop","prop_question",
@@ -80,7 +81,7 @@ namespace Nest
                 g.DrawString(s, f, b, r, sf);
         }
 
-        // These property names mirror assets_v2/skin_manifest.json (v0.4, with v0.2 support).
+        // These property names mirror assets_v2/skin_manifest.json (v0.5, with v0.2 and v0.4 support).
         private sealed class Manifest
         {
             public string schema_version { get; set; }
@@ -372,7 +373,8 @@ namespace Nest
             {
                 Manifest m = json.Deserialize<Manifest>(text);
                 bool legacy = m != null && m.schema_version == "0.2";
-                if (m == null || (!legacy && m.schema_version != basis.schema_version) || m.canvas_spec == null ||
+                bool previous = m != null && m.schema_version == "0.4";
+                if (m == null || (!legacy && !previous && m.schema_version != basis.schema_version) || m.canvas_spec == null ||
                     m.canvas_spec.character_canvas_px != basis.canvas_spec.character_canvas_px ||
                     m.canvas_spec.prop_canvas_px != basis.canvas_spec.prop_canvas_px ||
                     m.canvas_spec.character_baseline_y != basis.canvas_spec.character_baseline_y ||
@@ -385,7 +387,7 @@ namespace Nest
                     if (!m.characters.TryGetValue(key, out actor) || actor == null ||
                         !Regex.IsMatch(actor.name ?? "", @"\A[\p{L}\p{Nd}]{1,3}\z") ||
                         !Regex.IsMatch(actor.accent_color ?? "", @"\A#[0-9a-fA-F]{6}\z") ||
-                        !ValidFrames(actor.poses, basis.characters[key].poses, legacy ? 24 : PoseKeys.Length)) return basis;
+                        !ValidFrames(actor.poses, basis.characters[key].poses, legacy ? 24 : previous ? 44 : PoseKeys.Length)) return basis;
                     foreach (Frame f in actor.poses)
                     {
                         var hit = new Rectangle(f.hit_x, f.hit_y, f.hit_w, f.hit_h);
@@ -432,6 +434,10 @@ namespace Nest
                 Frame requested;
                 if (a.ByName.TryGetValue(pose, out requested) &&
                     (!a.KeepCustomStyle || requested.HasCustom(this))) return pose;
+                // A 44-frame skin already has two seated side glances. Use
+                // its correct side rather than borrowing another skin or mirroring.
+                if (index >= 44)
+                    return Resolve(id, pose == "watch_right" ? "look_right" : "look_left");
                 string neutral = pose == "pass_left" || pose == "pass_right" ? "idle" : "sit";
                 if (neutral == "sit" && !a.ByName["sit"].HasCustom(this) && a.ByName["idle"].HasCustom(this)) return "idle";
                 return neutral;

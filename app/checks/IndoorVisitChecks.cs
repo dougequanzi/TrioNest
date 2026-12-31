@@ -80,7 +80,7 @@ namespace Nest {
                 var seats=ExampleStations();var poses=new[]{"work_1","sit","sit"};
                 now+=3.6;ApplyVisit(seats,poses);
                 var bowl=VisitBowl(visit,3.6,seats);
-                Require(poses[0]=="work_1"&&bowl!=null&&bowl.X>=115&&bowl.X<=121&&Math.Abs(bowl.Y+bowl.Size*84/184-298)<.1&&seats[1][0]<275&&
+                Require(poses[0]=="work_1"&&bowl!=null&&bowl.X>=115&&bowl.X<=121&&Math.Abs(bowl.Y+bowl.Size*84/184-298)<.1&&seats[1][0]<parlorSpec.Seats[1][0]&&
                     tracks[0].Began==began&&f.Pref.Seat==1,"visitor walks over with one bowl without replacing the typing clock or saved seat");
                 var late=VisitBowl(visit,6.89,seats);
                 Require(late!=null&&late.Size<bowl.Size&&late.X==bowl.X&&
@@ -115,8 +115,8 @@ namespace Nest {
                 Fresh();Draw();
             }
         }
-        static int[][] ExampleStations(){
-            return new[]{new[]{143,301,145},new[]{275,313,147},new[]{460,295,142}};
+        int[][] ExampleStations(){
+            return parlorSpec.Seats.Select(s=>(int[])s.Clone()).ToArray();
         }
         void CheckIndoorFlight(){
             var v=visit;

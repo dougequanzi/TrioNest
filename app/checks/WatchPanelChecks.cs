@@ -39,12 +39,12 @@ namespace Nest {
                 panel.Reload();panel.Refresh();
                 data=new WatchSnapshot{Phase=WatchPhase.Live,Status="陪看中",Signal="画面移动",Direction=1,HasSample=true,
                     Hz=3.5,Seconds=163,Brightness=.58,Motion=.35,Suddenness=.12,Saturation=.47,Warmth=.23};
-                data.Actors[0]=new WatchActor{Watching=true,Invited=true,Pose="watch_up",Action=Gallery.PoseLabel("watch_up"),Focus="画面",
+                data.Actors[0]=new WatchActor{Watching=true,Invited=true,Pose="watch_left",Action=Gallery.PoseLabel("watch_left"),Focus="画面中央",
                     Cloud="prop_cloud_happy",Reason="等下个镜头",Last="追着画面看",Ago=23,Levels=new double[]{39,64,22,17,0,52}};
-                data.Actors[1]=new WatchActor{Watching=true,Invited=true,Pose="look_right",Action=Gallery.PoseLabel("look_right"),Focus="猫猫",
-                    Reason="留意室友",Last="注意到猫猫",Ago=5,Levels=new double[]{30,73,45,26,8,39}};
-                data.Actors[2]=new WatchActor{Watching=true,Invited=true,Pose="peek",Action=Gallery.PoseLabel("peek"),Focus="画面",
-                    Reason="从惊讶中平复",Last="偷偷瞄一眼",Ago=2,Levels=new double[]{14,52,32,76,15,20}};
+                data.Actors[1]=new WatchActor{Watching=true,Invited=true,Pose="watch_left",Action=Gallery.PoseLabel("watch_left"),Focus="画面左上",
+                    Reason="跟随猫猫看",Last="注意到猫猫",Ago=5,Levels=new double[]{30,73,45,26,8,39}};
+                data.Actors[2]=new WatchActor{Watching=true,Invited=true,Pose="point_left",Action=Gallery.PoseLabel("point_left"),Focus="画面左上",
+                    Reason="追踪局部动作",Last="指向画面",Ago=2,Levels=new double[]{14,52,32,76,15,20}};
                 panel.Reload();
                 SavePanel(panel,"watch-panel.png");
                 foreach(float scale in new[]{1f,1.25f,1.5f,2f}){

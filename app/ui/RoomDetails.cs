@@ -86,8 +86,8 @@ namespace Nest {
         }
         void FurniturePress(PointF pt){
             if(!RoomOnScreen)return;
-            bool desk=new RectangleF(51,238,87,99).Contains(pt);
-            bool tea=new RectangleF(155,262,88,84).Contains(pt);
+            bool desk=parlorSpec.DeskBounds.Contains(pt);
+            bool tea=parlorSpec.TableBounds.Contains(pt);
             bool sofa=new RectangleF(395,221,145,114).Contains(pt);
             bool rug=new RectangleF(94,292,289,57).Contains(pt);
             if(!desk&&!tea&&!sofa&&!rug)return;

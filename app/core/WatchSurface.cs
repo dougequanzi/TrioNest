@@ -129,9 +129,10 @@ namespace Nest {
             w=width;h=height;
             sampler=new WatchSampler(w,h);
         }
-        internal void Read(IDirect3DSurface surface,int width,int height){
+        internal bool Read(IDirect3DSurface surface,int width,int height){
             var desc=surface.Description;
-            if(desc.Width!=width||desc.Height!=height||(int)desc.Format!=87)
+            if(desc.Width!=width||desc.Height!=height)return false;
+            if((int)desc.Format!=87)
                 throw new InvalidOperationException("Frame geometry changed");
             Resize(width,height);
             Guid textureId=new Guid("6F15AAF2-D208-4E89-9AB4-489535D34F9C");
@@ -144,6 +145,7 @@ namespace Nest {
             Marshal.ThrowExceptionForHR(map(context,staging,0,1,0,out data));
             try{sampler.Copy(data.Pixels,data.Pitch);}
             finally{unmap(context,staging,0);}
+            return true;
         }
         internal void Clear(){if(sampler!=null)sampler.Clear();}
         public void Dispose(){

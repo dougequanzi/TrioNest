@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Nest {
-    internal enum WatchCondition { Ready, Pause, Ended }
+    internal enum WatchCondition { Ready, Pause, Adjusting, Fullscreen, Ended }
 
     // A caption belongs only to a row in the consent dialog. The active target
     // does not carry a caption or an application path, and never searches by name.
@@ -142,7 +142,7 @@ namespace Nest {
                 client.Right>=monitor.Right-1&&client.Bottom>=monitor.Bottom-1;
         }
         WatchCondition End(){retired=true;return WatchCondition.Ended;}
-        internal WatchCondition Check(out Rectangle bounds){
+        internal WatchCondition Check(out Rectangle bounds,bool allowFullscreen=false){
             bounds=Rectangle.Empty;
             if(!SameOwner()||Handle==GetDesktopWindow()||Handle==GetShellWindow())return End();
             uint style=GetWindowLong(Handle,-16),extra=GetWindowLong(Handle,-20);
@@ -160,15 +160,20 @@ namespace Nest {
             var monitor=MonitorFromWindow(Handle,0);
             if(monitor==IntPtr.Zero||!GetMonitorInfo(monitor,ref info)||
                DwmGetWindowAttribute(Handle,ExtendedFrame,out frame,16)!=0||
-               !GetClientRect(Handle,out client))return WatchCondition.Pause;
+               !GetClientRect(Handle,out client))return WatchCondition.Adjusting;
             Point top=client.Bounds.Location,end=new Point(client.Right,client.Bottom);
-            if(!ClientToScreen(Handle,ref top)||!ClientToScreen(Handle,ref end))return WatchCondition.Pause;
+            if(!ClientToScreen(Handle,ref top)||!ClientToScreen(Handle,ref end))return WatchCondition.Adjusting;
             var viewport=Rectangle.FromLTRB(Math.Min(top.X,end.X),Math.Min(top.Y,end.Y),
                 Math.Max(top.X,end.X),Math.Max(top.Y,end.Y));
-            if(viewport.Width<80||viewport.Height<60||frame.Bounds.Width<80||frame.Bounds.Height<60||
-               !info.Display.Bounds.IntersectsWith(viewport)||Covers(viewport,info.Display.Bounds))return WatchCondition.Pause;
             if(!SameOwner())return End();
-            bounds=frame.Bounds;
+            var result=Geometry(viewport,frame.Bounds,info.Display.Bounds,allowFullscreen);
+            if(result==WatchCondition.Ready)bounds=frame.Bounds;
+            return result;
+        }
+        internal static WatchCondition Geometry(Rectangle viewport,Rectangle frame,Rectangle display,bool allowFullscreen){
+            if(viewport.Width<80||viewport.Height<60||frame.Width<80||frame.Height<60||
+               !display.IntersectsWith(viewport))return WatchCondition.Adjusting;
+            if(Covers(viewport,display)&&!allowFullscreen)return WatchCondition.Fullscreen;
             return WatchCondition.Ready;
         }
         internal WatchChoice Describe(){

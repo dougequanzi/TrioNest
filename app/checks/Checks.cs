@@ -32,7 +32,7 @@ namespace Nest {
             switch(step++){
                 case 0:
                     Life.SelfTest();Habits.SelfTest();Member.SelfTest();FullScreen.SelfTest();art.SelfTest();
-                    Require(Art.PoseKeys.Length==44&&Art.PropKeys.Length==12,"all 132 native poses and 12 props rendered");
+                    Require(Art.PoseKeys.Length==48&&Art.PropKeys.Length==12,"all 144 native poses and 12 props rendered");
                     Require(scripts.SelectMany(l=>l).All(s=>s.Poses.Count(k=>k=="talk")==1&&s.Poses[s.Who]=="talk"&&!s.Words.Contains("@")),"story cues and listener expressions");
                     Require(Art.PropKeys.Take(6).All(k=>scripts.SelectMany(l=>l).Any(s=>s.Sticker==k)),"original prop stickers assigned to matching dialogue");
                     Require(scripts.Length==28&&cheers.Length==3&&scripts.Concat(cheers).All(l=>l.Length==3&&l.Select(s=>s.Who).OrderBy(x=>x).SequenceEqual(new[]{0,1,2})),"assets, night boundaries, 28 local stories + 3 cheers");
@@ -133,10 +133,13 @@ namespace Nest {
                     tiles.First(x=>x.Text=="肥鱼").PerformClick();
                     Require(tiles.Any(x=>x.Text=="抱鲸鱼玩偶"&&x.TabStop),"gallery keeps pose across pets");
                     tiles.Single(x=>x.Text.StartsWith("陪看与互动")).PerformClick();
-                    Require(tiles.Count(b=>b.Visible)==26&&tiles.Single(b=>b.Text=="仰看").TabStop,"gallery second page starts at 25");
+                    Require(tiles.Count(b=>b.Visible)==30&&tiles.Single(b=>b.Text=="仰看").TabStop,"gallery second page starts at 25");
                     tiles.Single(x=>x.Text=="向右抛接").PerformClick();
                     tiles.Single(x=>x.Text=="猫猫").PerformClick();
                     Require(tiles.Single(x=>x.Text=="向右抛接").TabStop,"selection of pose 44 follows the roommate tab");
+                    tiles.Single(x=>x.Text=="仰看左上").PerformClick();
+                    Require(tiles.Single(x=>x.Text=="仰看左上").TabStop&&tiles.Single(x=>x.Text=="向左安慰").Visible,
+                        "new directional gestures occupy the last row with native labels");
                     SavePanel(gallery,"gallery-watch.png");
                     tiles.First(x=>x.Text=="道具").PerformClick();
                     Require(tiles.Count(x=>x.Visible)==16&&tiles.Any(x=>x.Text=="睡着云"&&x.Visible),"all twelve props in gallery");
@@ -167,9 +170,10 @@ namespace Nest {
                     Require(pets.All(p=>!p.Bedtime&&p.Life.Observations=="")&&d.Life.LastNight==mark,"six simulated minutes of autonomous activity without learning");
                     StoryPreview();Preview();CheckHouse();CheckResident();CheckQuotas();CheckActivity();CheckCare();
                     CheckBindings();CheckDiagnostics();CheckCustom();CheckArtCache();CheckEmotions();CheckStarHands();
-                    CheckWatchFeatures();CheckWatchWindow();CheckWatchLife();CheckWatchControl();CheckWatchPanel();CheckWatchBreath();
+                    CheckWatchFeatures();CheckWatchGaze();CheckWatchWindow();CheckWatchLife();CheckWatchControl();CheckWatchPanel();CheckWatchBreath();
                     HousePositionChecks();IndoorLifeChecks();CheckHomeDoor();
-                    CheckParlorLayout();CheckParlor();CheckRoomDrag();CheckHomeBoard();CheckIndoorVisits();CheckRoomDays();CheckHouseGuard();CheckLegacyHome();
+                    CheckParlorLayout();CheckParlor();CheckRoomDrag();CheckHomeBoard();CheckIndoorVisits();CheckRoomDays();CheckHouseGuard();CheckLegacyHome();CheckHomeTravel();
+                    if(Environment.GetCommandLineArgs().Contains("--handle-test"))CheckHandles();
                     if(Environment.GetCommandLineArgs().Contains("--parlor-bench"))CheckParlorBench();
                     if(Environment.GetCommandLineArgs().Contains("--watch-test"))CheckWatchCapture();
                     report.AppendLine("PASS  isolated profile, no external API. Assets rendered via Art.Draw");

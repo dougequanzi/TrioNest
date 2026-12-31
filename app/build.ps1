@@ -5,6 +5,7 @@
     [switch]$Package,
     [switch]$WatchTest,
     [switch]$ParlorBench,
+    [switch]$HandleTest,
     [switch]$Runner,
     [switch]$PruneTests,
     [switch]$PreviewPrune
@@ -29,7 +30,7 @@ function Remove-OldTrioTestRuns([bool]$Preview,[string]$CurrentRun='') {
         'activity.png','care-journal.png','care-studio.png','companions.png','gallery.png','habits.png','hover.png',
         'journal.png','moods.png','neighbors.png','play.png','theatre.png','today.png','work.png','bindings.png',
         'offline.png','star-pass.png','emotion-care.png','emotion-echo.png','emotion-peek.png','emotion.png',
-        'door.png','door-batch.png','parlor.png','parlor-steps.png','parlor-empty.png','home-board.png','home-detail.png','home-compact.png','home-night.png','home-stars.png','home-meal.png','gallery-props.png','gallery-watch.png','star-swap.png','watch-life.png','watch-picker.png')
+        'door.png','door-batch.png','parlor.png','parlor-steps.png','parlor-empty.png','home-board.png','home-detail.png','home-compact.png','home-night.png','home-seated.png','home-seats.png','home-rest.png','watch-gaze.png','watch-poses.png','home-stars.png','home-meal.png','gallery-props.png','gallery-watch.png','star-swap.png','watch-life.png','watch-picker.png')
     foreach($old in ($runs | Select-Object -Skip 5)){
         if($old.Name -eq $CurrentRun){continue}
         $path=(Resolve-Path -LiteralPath $old.FullName).Path
@@ -47,7 +48,7 @@ function Remove-OldTrioTestRuns([bool]$Preview,[string]$CurrentRun='') {
     }
 }
 if($PreviewPrune){Remove-OldTrioTestRuns $true;return}
-if($PruneTests -and !($Test -or $WatchTest -or $ParlorBench -or $Package -or $Runner)){Remove-OldTrioTestRuns $false;return}
+if($PruneTests -and !($Test -or $WatchTest -or $ParlorBench -or $HandleTest -or $Package -or $Runner)){Remove-OldTrioTestRuns $false;return}
 
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $compiler)) {
@@ -57,7 +58,7 @@ $Root=(Resolve-Path -LiteralPath $Root).Path
 $OutputDir=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 if($WatchTest -and $Runner){throw 'Live window checks require an interactive desktop'}
 if($ParlorBench -and $Runner){throw "Room timings need a desktop"}
-if($Package -or $Runner -or $WatchTest -or $ParlorBench){$Test=$true}
+if($Package -or $Runner -or $WatchTest -or $ParlorBench -or $HandleTest){$Test=$true}
 $project=Split-Path -Parent $PSScriptRoot
 $assets=Join-Path $Root 'assets_v2'
 $manifestPath=Join-Path $assets 'skin_manifest.json'
@@ -65,16 +66,16 @@ $manifest=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFr
 $frames=@($manifest.characters.feilong.poses)+@($manifest.characters.feiyu.poses)+@($manifest.characters.maomao.poses)+@($manifest.props)
 foreach($id in @('feilong','feiyu','maomao')) {
     $poses=@($manifest.characters.$id.poses)
-    if($poses.Count -ne 44 -or $manifest.characters.$id.sprite_count -ne 44){ throw "Expected 44 poses for $id" }
+    if($poses.Count -ne 48 -or $manifest.characters.$id.sprite_count -ne 48){ throw "Expected 48 poses for $id" }
     for($i=0; $i -lt $poses.Count; $i++){
         $frame=$poses[$i]
         $prefix=('{0:00}_' -f ($i+1))
         if(!$frame.id.StartsWith($prefix) -or $frame.file -cne "sprites/$id/$($frame.id).png"){throw "Unexpected pose $id $prefix"}
-        if($i -ge 42 -and (!$frame.palm_x -or !$frame.palm_y)){throw "Missing palm for $id $prefix"}
+        if($i -ge 42 -and $i -lt 44 -and (!$frame.palm_x -or !$frame.palm_y)){throw "Missing palm for $id $prefix"}
     }
 }
 if(@($manifest.props).Count -ne 12){throw 'Expected 12 props'}
-if(@($frames.file | Sort-Object -Unique).Count -ne 144){throw 'Duplicate or missing asset paths'}
+if(@($frames.file | Sort-Object -Unique).Count -ne 156){throw 'Duplicate or missing asset paths'}
 $build=@('/nologo','/langversion:5','/optimize+','/codepage:65001','/target:winexe','/win32manifest:app.manifest','/platform:anycpu',
          '/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll',
          "/res:$manifestPath,skin_manifest.json",'/res:banter.txt,banter','/res:cheers.txt,cheers')
@@ -86,7 +87,7 @@ foreach($item in $frames) {
     if(!(Test-Path -LiteralPath $full -PathType Leaf)) {throw "Missing asset $($item.file)"}
     $build+="/res:$full,$($item.file)"
 }
-# The house is independent of the 144-frame character skin.
+# The house is independent of the 156-frame character skin.
 $door=Join-Path $assets 'house\house.png'
 if(!(Test-Path -LiteralPath $door -PathType Leaf)){throw 'Missing house/house.png'}
 $build+="/res:$door,house/house.png"
@@ -124,6 +125,7 @@ if(!$Test){return}
 # A fresh directory and isolated profile prevent an earlier success report from passing this build.
 $testArgs=if($Runner){'--test --runner'}else{'--test'}
 if($ParlorBench){$testArgs+=' --parlor-bench'}
+if($HandleTest){$testArgs+=' --handle-test'}
 if($WatchTest){$testArgs+=' --watch-test'}
 $proc=Start-Process -FilePath $exe -ArgumentList $testArgs -WorkingDirectory $run -PassThru -Wait -WindowStyle Hidden
 $report=Join-Path $run 'test-result.txt'
@@ -154,6 +156,7 @@ $hash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 $info=Join-Path $run '版本信息.txt'
 $suite=if($Runner){'Runner 隔离自测（不含物理桌面命中）'}else{'桌面隔离自测'}
 if($ParlorBench){$suite+='（含客厅开合、静置与资源回收）'}
+if($HandleTest){$suite+='（含面板及句柄循环）'}
 if($WatchTest){$suite+='（含真实单窗口采集自测）'}
 @("三小只同居屋  v$version  试住版","已通过 $passed 项$suite。24 小时常驻验收需独立进行。","程序 SHA-256  $hash") | Set-Content -LiteralPath $info -Encoding UTF8
 Add-Type -AssemblyName System.IO.Compression

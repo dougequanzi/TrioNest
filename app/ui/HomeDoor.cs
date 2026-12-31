@@ -132,6 +132,7 @@ namespace Nest {
             CloseDoorCard();EndHover();
             if(inside&&(players==null||group.Any(p=>players.Contains(p)||speaker==p.Id)))CancelScene();
             foreach(var p in group){
+                HoldTravel(p);
                 if(inside)EnterHouse(p);
                 else ExitHouse(p); // Subsequent exits see earlier landing positions.
             }
@@ -248,6 +249,7 @@ namespace Nest {
         }
         void AddHomeMenu(ToolStripItemCollection list){
             Item(list,"打开同居屋",OpenBoard,false,!away&&!movingHouse&&grabbed==null);
+            Item(list,"回家的路…",OpenRoutes,false,!away&&!BusyDoor&&grabbed==null);
             if(!roomUnavailable&&!BoardOpen){
                 bool ready=!away&&!state.Hidden&&!folding&&!movingHouse&&grabbed==null;
                 Item(list,Viewing?"收起客厅":"展开小屋",MenuParlor,false,ready);

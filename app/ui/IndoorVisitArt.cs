@@ -13,8 +13,10 @@ namespace Nest {
             if(!CanMove(p)||distance<=0)return;
             float f=VisitEase(distance/1.05);
             int dx=x-seat[0];
+            // A short shuffle on a floor pad keeps the contact on its top.
+            int contact=SeatId(p)<2&&Math.Abs(dx)<=24?seat[1]:319;
             seat[0]+=(int)Math.Round(dx*f);
-            seat[1]+=(int)Math.Round((319-seat[1])*f);
+            seat[1]+=(int)Math.Round((contact-seat[1])*f);
             seat[2]+=(int)Math.Round((121-seat[2])*f);
             if(distance>=1.05||Math.Abs(dx)<8)return;
             int step=(int)(t*4.6)%2;
@@ -37,7 +39,7 @@ namespace Nest {
                     if(!InVisit(p))continue;
                     int place=SeatId(p);
                     int mark=twoAlone?(place<SeatId(p.Id==a?v.To:v.From)?172:312):
-                        place==0?147:place==1?278:413;
+                        place==0?153:place==1?288:413;
                     Approach(v,p,seats[p.Id],poses,mark,t);
                 }
                 if(t>=1.05&&v.Duration-t>=1.05)Rally(v,t,seats,poses,null);
@@ -76,6 +78,8 @@ namespace Nest {
             return StarToss.Right(seats[a][0],seats[b][0],a,b);
         }
         static PointF PalmCenter(Art art,int[][] seats,int id,bool right,float size){
+            // A throw or catch is always standing, even while the other
+            // player waits seated. Keep the flight anchored to that palm.
             var s=seats[id];
             return art.StarCenter(id,s[0],s[1],s[2],right,size);
         }
@@ -121,7 +125,7 @@ namespace Nest {
         static bool ServingDesk(IndoorVisit v){
             return v!=null&&v.Kind=="meal"&&v.Working&&v.ToSeat==0;
         }
-        static WorkFrame VisitBowl(IndoorVisit v,double t,int[][] seats){
+        WorkFrame VisitBowl(IndoorVisit v,double t,int[][] seats){
             // An eating pose contains the bowl. The delivery sprite ends at the
             // handoff. A working recipient instead keeps the bowl by the desk.
             if(t<.22||t>=(v.Working?7.1:3))return null;
@@ -129,7 +133,8 @@ namespace Nest {
             int dir=Math.Sign(b[0]-a[0]);
             float startX=a[0]+dir*.265f*a[2],startY=a[1]-.35f*a[2];
             float endX=b[0]-(v.Working?dir*.32f:.035f)*b[2];
-            float endY=b[1]-(v.Working?.14f:.26f)*b[2];
+            string pose=v.Working?"work_1":dir>0?"look_left":"look_right";
+            float endY=RoomSeats.Feet(b,v.To.Id,pose)-(v.Working?.14f:.26f)*b[2];
             float f=VisitEase((t-1.2)/1.8);
             bool desk=ServingDesk(v);
             float size=(desk?36-6*f:36)*VisitEase((t-.22)/.34)*(v.Working?VisitEase((7.1-t)/.45):1);
@@ -137,7 +142,10 @@ namespace Nest {
                 // The rice prop has a 184 x 168 visible box. Keep its foot
                 // planted on the wood even when the sprite scales away.
                 endX=DeskMealX;endY=DeskMealY-size*84/184;
-            }else if(v.Working&&endX>169&&endX<239){endX=169;endY=267;}
+            }else if(v.Working&&parlorSpec.TableBounds.Contains(endX,endY)){
+                // Stay on the recipient’s side of the foreground plant.
+                endX=parlorSpec.TableBounds.Right+size*.5f;
+            }
             float height=Math.Abs(startX-endX)>185?114:23;
             return new WorkFrame{Prop="prop_bowl_rice",Size=size,X=startX+(endX-startX)*f,
                 Y=startY+(endY-startY)*f-height*4*f*(1-f)};

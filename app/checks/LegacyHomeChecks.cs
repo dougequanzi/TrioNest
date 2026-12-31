@@ -112,6 +112,12 @@ namespace Nest {
             Require(p.Pets.Select(m=>m.Seat).SequenceEqual(new[]{2,-1,0})&&p.Pets[0].Hidden&&
                 p.Pets[1].X==-360&&p.Pets[1].Y==790&&p.ParlorOpen,
                 "the repaired primary wins over a damaged backup and keeps manual seat assignments");
+            Require(p.Pets.All(m=>m.Travel.Mode==HomePlan.Manual),"older profiles do not opt into automatic movement");
+            File.WriteAllText(path,@"{""Pets"":[{""Recent"":""safe"",""Travel"":{""Mode"":3,""ReturnAt"":-8,""LeaveAt"":500}},
+                {""Inside"":true,""Travel"":[]},{""Travel"":{""Mode"":3,""ReturnAt"":30,""LeaveAt"":30}}]}");
+            p=new Store(dir).Load();
+            Require(p.Pets.All(m=>m.Travel.Mode==HomePlan.Manual)&&p.Pets[0].Recent=="safe"&&p.Pets[1].Inside,
+                "invalid travel settings cannot opt in, erase the notebook or evict a resident");
             File.WriteAllText(path,"{both-broken");
             p=new Store(dir).Load();
             Require(!p.ParlorOpen&&p.Pets.All(m=>!m.Inside&&m.Seat==-1)&&

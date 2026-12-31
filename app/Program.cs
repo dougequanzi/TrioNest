@@ -12,7 +12,7 @@ using Timer=System.Windows.Forms.Timer;
 
 [assembly:AssemblyTitle("三小只同居屋  室友相伴")]
 [assembly:AssemblyProduct("三小只同居屋")]
-[assembly:AssemblyVersion("3.0.0.0")]
+[assembly:AssemblyVersion("3.2.4.0")]
 namespace Nest {
     internal static class Program {
         [STAThread] static int Main(string[] args){
@@ -76,6 +76,7 @@ namespace Nest {
         Journal journal;
         Pet grabbed;
         Point press,origin;
+        Rectangle dragStartArea;
         bool Focused {get{return state.Mode==Mode.Focus;}}
         bool Present(Pet who){return !state.Hidden&&!who.Pref.Hidden;}
         bool Shown(Pet who){return Present(who)&&!who.Pref.Inside;}
@@ -131,7 +132,7 @@ namespace Nest {
                 p.Ghost=false;
                 if(p.Pref.Inside)continue;
                 p.Pref.Hidden=false;
-                p.Stop(now);
+                HoldTravel(p);p.Stop(now);
                 if(!Focused)p.Start("greet",now,1.4);
             }
             ResizePets(true);Draw();Save();
@@ -140,7 +141,7 @@ namespace Nest {
             var p=(Pet)sender;EndHover();SilenceWork();
             if(e.Button==MouseButtons.Right){current=p.Id;menu.Show(Cursor.Position);return;}
             if(e.Button!=MouseButtons.Left||grabbed!=null||BusyDoor||!Shown(p)||state.Ghost||away)return;
-            RememberDisplays();foregroundAtPress=GetForegroundWindow();
+            TakeTraveler(p);RememberDisplays();foregroundAtPress=GetForegroundWindow();
             press=Cursor.Position;origin=p.DisplayFeet;grabbed=p;p.Capture=true;
         }
         void Drag(Point point){
@@ -149,8 +150,9 @@ namespace Nest {
             if(!p.Held) {
                 if(Math.Abs(dx)+Math.Abs(dy)<5*p.ScaleFactor)return;
                 gripHeight=p.BodyHeight;
-                beforeDrag=p.Feet;
-                CancelScene();p.Stop(now);LeaveInvite(p.Id);p.Held=true;
+                beforeDrag=p.Feet;dragStartArea=p.WorkArea;
+                // Keep the invitation and mood until the user commits a destination.
+                CancelScene();p.Stop(now);p.ClearWatching();p.Held=true;
             }
             // Keep capture, but let WindowFromPoint see the actual window under
             // the dragged sprite. A covered doorway cannot accept a drop.
@@ -177,6 +179,7 @@ namespace Nest {
                 if(throughDoor){
                     RestoreBeforeDrag(p);ComeHome(p);return;
                 }
+                bool reseated=FinishWatchMove(p);
                 DrawHouse();
                 var a=p.WorkArea;
                 bool edge=a.Bottom-p.Y<20*p.ScaleFactor;
@@ -184,6 +187,7 @@ namespace Nest {
                 p.Jump=now;p.Next=now+20;
                 p.Start(edge?"sit":"idle",now,edge?18:0);
                 p.ProtectedUntil=now+(edge?18:12);
+                p.WatchMoved=reseated;HoldTravel(p);
                 if(click&&edge&&CanLearn(p)&&!state.Ghost)p.SettleAfter=now+8;
                 Save();
             }else if(click)Pat(p);
@@ -217,7 +221,7 @@ namespace Nest {
             if(p.Act=="pass"||p.Act=="rush"||p.Act=="chat"||p.Act=="duet"||p==visitor)return;
             if(p.SettleAfter>=0&&now>=p.SettleAfter)ConfirmPlace(p);
             if(!Focused)p.Life.Advance(p.Id,dt,p.Asleep);
-            if(p.Act=="sleep")return;
+            if(p.Act=="sleep"||p.Act=="journey")return;
             if(p.Act=="walk"){
                 p.Walk(dt,p.BodyHeight);
                 if(Math.Abs(p.X-p.Target)<.5)p.Until=now;
@@ -282,7 +286,7 @@ namespace Nest {
         }
         void Decide(double dt,DateTime local){
             if(!state.Hidden&&!away){
-                TickScene();
+                TickScene();TravelTick(local);
                 foreach(var p in pets){
                     if(p.Pref.Inside){if(Present(p))IndoorStep(p,dt);}
                     else Animate(p,dt,local);
@@ -305,16 +309,16 @@ namespace Nest {
             CheckHouseInput();
             if(tick>=nextPoll){
                 nextPoll=tick+.35;
-                if(state.AvoidFullscreen)PollForeground(FullScreen.Active(),tick);
+                PollWatchForeground(tick);
             }
             HandleRequests();
-            if(elapsed>5){CancelGrabs();PauseWatch("系统中断");Interrupted();}
+            if(elapsed>5){CancelTrip();CancelGrabs();PauseWatch("系统中断");Interrupted();}
             if(away){WatchTick();timer.Interval=360;return;}
             now+=dt;
             if(now>=nextScreenCheck){nextScreenCheck=now+4;if(grabbed==null&&!movingHouse)CheckDisplays();}
             PollActivity(tick);WatchTick();Decide(dt,LocalDay);WorkSpeech();Draw();DoorTick(Cursor.Position);WorkTick(tick);
             if(now>=saveAt&&!state.Hidden&&!Focused)Save();
-            bool fast=house.Pulsing(now)||ChangingSize||pets.Any(p=>p.WatchLift!=0||p.WatchShake!=0)||Caring||scene=="pass"||scene=="rush"||visitor!=null||(Duet&&scene!="read"&&now-launch<4)||grabbed!=null||
+            bool fast=trip!=null||house.Pulsing(now)||ChangingSize||pets.Any(p=>p.WatchLift!=0||p.WatchShake!=0)||Caring||scene=="pass"||scene=="rush"||visitor!=null||(Duet&&scene!="read"&&now-launch<4)||grabbed!=null||
                 pets.Any(p=>Shown(p)&&(p.Act=="walk"||p.Act=="pat"||p.Act=="goodnight"||p.Act=="greet"||p.Jump+.55>now));
             timer.Interval=state.Hidden?450:BusyDoor?15:fast?32:Visiting&&RoomOnScreen?45:Focused?180:95;
         }
@@ -325,6 +329,7 @@ namespace Nest {
         protected override void Dispose(bool disposing){
             if(disposing&&!ended){
                 ended=true;timer.Dispose();EndWatch();jobs.Dispose();quotas.Dispose();tip.Dispose();
+                if(routes!=null&&!routes.IsDisposed)routes.Dispose();
                 if(watchPanel!=null&&!watchPanel.IsDisposed)watchPanel.Dispose();
                 if(emotions!=null&&!emotions.IsDisposed)emotions.Dispose();
                 if(studio!=null&&!studio.IsDisposed)studio.Dispose();

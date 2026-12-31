@@ -80,10 +80,15 @@ namespace Nest {
             using(var frame=pool.TryGetNextFrame()){
                 if(frame==null)return false;
                 var current=frame.ContentSize;
+                if(current.Width<32||current.Height<32){
+                    Resized=true;Surface.Clear();return false;
+                }
                 Validate(current);
                 if(current.Width==size.Width&&current.Height==size.Height){
-                    using(var input=frame.Surface)Surface.Read(input,current.Width,current.Height);
-                    return true;
+                    using(var input=frame.Surface)
+                        if(Surface.Read(input,current.Width,current.Height))return true;
+                    // A previous-size surface raced the new content size.
+                    // Drop it and recreate the existing pool, never switch targets.
                 }
                 size=current;
             }
@@ -97,8 +102,8 @@ namespace Nest {
             finally{
                 try{if(pool!=null)pool.Dispose();}
                 finally{
-                    if(item!=null&&Marshal.IsComObject(item))Marshal.ReleaseComObject(item);
-                    Surface.Dispose();session=null;pool=null;item=null;
+                    try{if(item!=null&&Marshal.IsComObject(item))Marshal.ReleaseComObject(item);}
+                    finally{Surface.Dispose();session=null;pool=null;item=null;}
                 }
             }
         }

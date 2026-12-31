@@ -60,7 +60,7 @@ namespace Nest {
                 carried=p;carrySource=RoomRectangle;
                 var seat=picture.Seats[p.Id];
                 carryHeight=Math.Max(1,(int)Math.Round(seat[2]*carrySource.Width/560.0));
-                carryFrom=RoomPixel(seat[0],seat[1]);
+                carryFrom=RoomPixel(seat[0],RoomSeats.Feet(seat,p.Id,occupants[p.Id]));
                 if(InVisit(p))CancelVisit();
                 if(p.Bedtime)p.Stop(now);
                 heldScale.Reset(carryHeight);
@@ -105,10 +105,10 @@ namespace Nest {
                     releaseScale[p.Id].Reset(heldScale.At(HouseTime));
                     releaseScale[p.Id].Aim(p.BodyHeight,HouseTime,RoomMotion);
                     finishAt[p.Id]=HouseTime+GripScale.Duration;
-                    house.Flash(now);Save();
+                    HoldTravel(p);house.Flash(now);Save();
                 }
             }else if(valid&&SeatFree(target,p)&&target!=SeatId(p)){
-                p.Pref.Seat=target;Save();
+                p.Pref.Seat=target;HoldTravel(p);Save();
             }
             Draw();
         }
@@ -117,6 +117,7 @@ namespace Nest {
         }
         bool ChangingSize {get{return finishAt.Any(t=>t>HouseTime);}}
         int ShownHeight(Pet p){
+            if(trip!=null&&trip.Who==p&&p.Act=="journey")return trip.DrawHeight;
             return finishAt[p.Id]>HouseTime&&!p.Held?releaseScale[p.Id].At(HouseTime):p.BodyHeight;
         }
     }

@@ -12,6 +12,8 @@ namespace Nest {
         readonly ChoiceButton[] rows=new ChoiceButton[3], people=new ChoiceButton[3];
         readonly WorkButton previous,next,confirm;
         readonly ToolTip descriptions=new ToolTip();
+        readonly FullscreenChoice fullscreen=new FullscreenChoice();
+        internal bool AllowFullscreen {get;private set;}
         readonly bool[] checkedPeople=new bool[3];
         Func<int,Rectangle,string> availability;
         internal void SetAvailability(Func<int,Rectangle,string> check){availability=check;RefreshSelection();}
@@ -53,6 +55,7 @@ namespace Nest {
             CancelButton=Key("取消",370,581,89,39,delegate{DialogResult=DialogResult.Cancel;});
             confirm=Key(resume==null?"授权并开始陪看":"确认恢复陪看",467,581,168,39,Confirm);
             confirm.Strong=true;
+            Controls.Add(fullscreen);PlaceControl(fullscreen,386,466,235,30);
             try{LayoutReady();Reload();}
             catch{Dispose();throw;}
         }
@@ -91,7 +94,7 @@ namespace Nest {
             if(resume!=null&&choices.Count==1)SelectWindow(0);
         }
         void Page(int start){
-            first=Math.Max(0,start);selected=-1;
+            first=Math.Max(0,start);selected=-1;fullscreen.Checked=false;
             previous.Enabled=first>0;next.Enabled=first+rows.Length<choices.Count;
             for(int i=0;i<rows.Length;i++){
                 int index=first+i;
@@ -120,6 +123,7 @@ namespace Nest {
             if(examples==null&& !row.Window.Bind()){
                 Unavailable();return;
             }
+            if(selected!=offset)fullscreen.Checked=false;
             selected=offset;notice=null;RefreshSelection();
         }
         void Unavailable(){
@@ -135,6 +139,8 @@ namespace Nest {
                 who.Mark(checkedPeople[i]&&who.Enabled);
                 any|=checkedPeople[i]&&who.Enabled;
             }
+            fullscreen.Enabled=selected>=0;
+            if(selected<0)fullscreen.Checked=false;
             confirm.Enabled=selected>=0&&any;
             Invalidate();
         }
@@ -146,7 +152,7 @@ namespace Nest {
             // fresh choice if the consent text no longer matches the window.
             if(current==null||current.Caption!=choice.Caption||current.Bounds!=choice.Bounds||
                (resume!=null&&resume!=choice.Window)){Unavailable();return;}
-            Target=choice.Window;
+            Target=choice.Window;AllowFullscreen=fullscreen.Checked;
             Invited=(bool[])checkedPeople.Clone();
             for(int i=0;i<3;i++)Invited[i]&=people[i].Enabled;
             DialogResult=DialogResult.OK;
@@ -177,14 +183,31 @@ namespace Nest {
                 if(resume!=null)LedgerPaint.Label(g,"继续前请核对上方窗口和下方室友。要换窗口，请结束本次陪看。",13,LedgerPaint.Muted,44,184,560,56);
             }
             Section(g,302,147,"2","邀请室友");
-            LedgerPaint.Right(g,"同屏室友有空才加入，拖走即可退出",13,LedgerPaint.Muted,276,312,340,30);
+            LedgerPaint.Right(g,"同屏换座继续看，跨屏放下或进屋退出",13,LedgerPaint.Muted,276,312,340,30);
             LedgerPaint.Fill(g,LedgerPaint.Tint(Violet,.07),20,462,616,104,25);
             LedgerPaint.Label(g,"授权范围",14,Violet,38,469,565,24,true);
             LedgerPaint.Label(g,"只看所选窗口的画面，包括窗口内切换的标签页和可能出现的私人信息。",13,LedgerPaint.Ink,38,493,585,21);
             LedgerPaint.Label(g,"不取声音、不读剪贴板、不识别文字。画面仅在内存中处理，不保存、不上传。",13,LedgerPaint.Ink,38,514,585,21);
-            LedgerPaint.Label(g,"随时可在托盘暂停或结束。窗口最小化、锁屏或全屏时暂停，恢复要再次确认。",13,LedgerPaint.Ink,38,535,585,21);
+            LedgerPaint.Label(g,"未勾选时全屏暂停。最小化、锁屏或其他应用全屏仍暂停，恢复需重新确认。",13,LedgerPaint.Ink,38,535,585,21);
             string hint=notice??(selected<0?"请选择一个窗口。":!confirm.Enabled?"请至少邀请一位同屏且已显示的室友。":"确认后开始，仅本次有效。");
             LedgerPaint.Label(g,hint,13,notice==null?LedgerPaint.Muted:LedgerPaint.Alert,23,581,343,39);
+        }
+
+        sealed class FullscreenChoice:CheckBox {
+            internal FullscreenChoice(){
+                Text="本窗口全屏也陪看";AccessibleName=Text+"，仅这次授权";
+                Cursor=Cursors.Hand;DoubleBuffered=true;
+            }
+            protected override void OnPaint(PaintEventArgs e){
+                var g=e.Graphics;g.Clear(LedgerPaint.Tint(Violet,.07));
+                LedgerPaint.Prepare(g,Height/30f);
+                var ink=Enabled?Violet:LedgerPaint.Muted;
+                LedgerPaint.Fill(g,Checked?ink:LedgerPaint.Tint(ink,.4),49,7,16,16,6);
+                if(!Checked)LedgerPaint.Fill(g,Color.White,50.5f,8.5f,13,13,4);
+                else using(var pen=new Pen(Color.White,2))g.DrawLines(pen,new[]{new Point(52,15),new Point(56,19),new Point(62,11)});
+                LedgerPaint.Label(g,Text,14,ink,71,0,164,30,true);
+                if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,new Rectangle(44,2,184,26));
+            }
         }
 
         sealed class ChoiceButton : Button {

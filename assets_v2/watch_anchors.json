@@ -41,5 +41,11 @@
   "sprites/maomao/42_doze.png": {"head":[251,220]},
   "sprites/maomao/43_pass_left.png": {"palm":[126,233]},
   "sprites/maomao/44_pass_right.png": {"palm":[391,235]},
-  "props/prop_star_gold.png": {"tip":[128,219]}
+  "props/prop_star_gold.png": {"tip":[128,219]},
+  "sprites/feilong/47_point_left.png": {"tip":[129,221]},
+  "sprites/feilong/48_comfort_left.png": {"palm":[111,285]},
+  "sprites/feiyu/47_point_left.png": {"tip":[70,219]},
+  "sprites/feiyu/48_comfort_left.png": {"palm":[85,284]},
+  "sprites/maomao/47_point_left.png": {"tip":[130,216]},
+  "sprites/maomao/48_comfort_left.png": {"palm":[124,281]}
 }

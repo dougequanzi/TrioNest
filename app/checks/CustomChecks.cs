@@ -9,16 +9,16 @@ using System.Text.RegularExpressions;
 
 namespace Nest {
     internal sealed partial class Room {
-        static string LegacyManifest(string source){
+        static string LegacyManifest(string source,int count=24){
             var json = new JavaScriptSerializer();
             var data = (Dictionary<string,object>)json.DeserializeObject(source);
-            data["schema_version"]="0.2";
+            data["schema_version"]=count==44?"0.4":"0.2";
             var props=((object[])data["props"]).Take(6).ToArray();
             foreach(Dictionary<string,object> prop in props){prop.Remove("tip_x");prop.Remove("tip_y");}
-            data["props"]=props;
+            if(count==24)data["props"]=props;
             foreach(Dictionary<string,object> actor in ((Dictionary<string,object>)data["characters"]).Values){
-                actor["sprite_count"]=24;
-                actor["poses"]=((object[])actor["poses"]).Take(24).ToArray();
+                actor["sprite_count"]=count;
+                actor["poses"]=((object[])actor["poses"]).Take(count).ToArray();
             }
             return json.Serialize(data);
         }
@@ -63,6 +63,12 @@ namespace Nest {
                 }
                 Require(art.CanShowCloud(0,"watch_up")&&!art.CanShowCloud(0,"hug")&&!art.CanShowCloud(0,"sit")
                     &&!art.CanShowCloud(2,"watch_up"),"independent cloud only on eligible dragon frames");
+                File.WriteAllText(skin,LegacyManifest(manifest,44));
+                using(var previous=new Art(pack)){
+                    Require(previous.BubbleAnchor(0,"idle",412).X==44&&previous.Resolve(0,"watch_left")=="look_left"&&
+                        previous.Resolve(1,"watch_right")=="look_right"&&previous.Resolve(2,"point_left")=="look_left"&&
+                        previous.Resolve(0,"comfort_left")=="look_left","44-pose manifest retains anchors and directional fallback");
+                }
                 File.WriteAllText(skin,LegacyManifest(manifest));
                 using(var sprite=Art.New(512,512))using(var g=Graphics.FromImage(sprite)){
                     g.Clear(Color.Lime);sprite.Save(idle,ImageFormat.Png);

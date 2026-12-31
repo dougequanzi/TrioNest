@@ -78,7 +78,7 @@ namespace Nest {
                     picker.Icon=icon;
                     picker.SetAvailability(SeatIssue);
                     if(picker.ShowDialog()!=DialogResult.OK)return;
-                    if(original!=watchTarget||!StartAuthorized(picker.Target,picker.Invited)){
+                    if(original!=watchTarget||!StartAuthorized(picker.Target,picker.Invited,picker.AllowFullscreen)){
                         if(picker.Target!=null&&picker.Target!=watchTarget)picker.Target.Dispose();
                         WatchNotice(ReleasingWatch?releaseNotice:"没有开始采集。请检查窗口是否可见、室友是否已显示，再重新邀请。");
                     }
@@ -91,9 +91,21 @@ namespace Nest {
         string SeatIssue(int id,Rectangle bounds){
             if(!Present(pets[id]))return "已隐藏";
             if(pets[id].Pref.Inside)return "在家中";
-            return pets[id].WorkArea==Screen.FromRectangle(bounds).WorkingArea?null:"在其他屏";
+            return SameWatchDisplay(pets[id].WorkArea,Screen.FromRectangle(bounds).WorkingArea)?null:"在其他屏";
         }
-        bool StartAuthorized(WatchWindow target,bool[] invited){
+        // Consent is per feed. Never exempt a different HWND, even from the same browser.
+        internal static bool WatchExempt(IntPtr foreground,IntPtr target,bool optedIn){
+            return optedIn&&target!=IntPtr.Zero&&foreground==target;
+        }
+        void PollWatchForeground(double tick){
+            if(!state.AvoidFullscreen&&watchFeed==null)return;
+            IntPtr front=GetForegroundWindow();
+            bool exempt=watchFeed!=null&&WatchExempt(front,watchTarget.Handle,watchFeed.AllowFullscreen);
+            bool other=!exempt&&FullScreen.Active();
+            if(state.AvoidFullscreen)PollForeground(other,tick);
+            else if(other)PauseWatch("全屏避让");
+        }
+        bool StartAuthorized(WatchWindow target,bool[] invited,bool allowFullscreen=false){
             if(target==null||invited==null||invited.Length!=pets.Length||ended||Focused||state.Hidden||away||
                watchFeed!=null||(watchTarget!=null&&target!=watchTarget)||ReleasingWatch)return false;
             Rectangle bounds;
@@ -102,7 +114,7 @@ namespace Nest {
             if(!seats.Any(x=>x))return false;
             watchTarget=target;watchInvited=seats;watchPause=null;
             BeginWatchLife();
-            watchFeed=new WatchFeed(target);
+            watchFeed=new WatchFeed(target,allowFullscreen);
             SystemEvents.SessionSwitch+=WatchSwitch;
             SystemEvents.PowerModeChanged+=WatchPower;
             UpdateWatchTray();
@@ -145,6 +157,28 @@ namespace Nest {
             watchInvited[id]=false;LeaveWatchLife(id);
             if(!watchInvited.Any(v=>v))EndWatch(redraw);
         }
+        // The start display owns a captured drag until drop. Merely crossing a
+        // monitor seam must not withdraw the last invitation or pause the feed.
+        // The taskbar can change the work area during F11 or player resizing
+        // before the next four-second display poll. Adjacent monitors never overlap.
+        internal static bool SameWatchDisplay(Rectangle a,Rectangle b){
+            if(a.Width<=0||a.Height<=0||b.Width<=0||b.Height<=0)return false;
+            return a==b||(a.Contains(b.Left+b.Width/2,b.Top+b.Height/2)&&
+                          b.Contains(a.Left+a.Width/2,a.Top+a.Height/2));
+        }
+        bool HasInvitedOnScreen(Rectangle screen){
+            foreach(var p in pets){
+                if(!watchInvited[p.Id]||!Shown(p))continue;
+                if(SameWatchDisplay(p==grabbed&&p.Held?dragStartArea:p.WorkArea,screen))return true;
+            }
+            return false;
+        }
+        bool FinishWatchMove(Pet p){
+            if(watchInvited==null||!watchInvited[p.Id])return false;
+            if(SameWatchDisplay(p.WorkArea,dragStartArea))return watchLife!=null;
+            LeaveInvite(p.Id,false);
+            return false;
+        }
         void WatchTick(){
             if(retiring!=null&&retiring.Finished)retiring=null;
             if(watchTarget==null)return;
@@ -159,15 +193,19 @@ namespace Nest {
             }
             watchFeed.Heartbeat();
             if(away||Focused||state.Hidden){PauseWatch("暂时离开");return;}
-            var condition=watchTarget.Check(out bounds);
+            var condition=watchTarget.Check(out bounds,watchFeed.AllowFullscreen);
             var status=watchFeed.Status;
             if(status==WatchStatus.Denied||status==WatchStatus.Closed||condition==WatchCondition.Ended){
                 EndWatch();
                 if(status==WatchStatus.Denied)WatchNotice("系统不支持或不允许采集这个窗口，陪看已结束。");
             }else if(status==WatchStatus.Interrupted)PauseWatch("系统中断");
+            else if(status==WatchStatus.Fullscreen||condition==WatchCondition.Fullscreen)PauseWatch("未授权全屏陪看");
             else if(status==WatchStatus.NoSignal)PauseWatch("画面不可用");
-            else if(status==WatchStatus.Minimized||condition!=WatchCondition.Ready)PauseWatch("窗口暂不可用");
-            else if(!pets.Any(p=>watchInvited[p.Id]&&SeatIssue(p.Id,bounds)==null))PauseWatch("没有同屏室友");
+            else if(status==WatchStatus.ResizeTimeout)PauseWatch("窗口调整超时");
+            else if(status==WatchStatus.Blank)PauseWatch("画面持续空白");
+            else if(status==WatchStatus.Minimized||condition==WatchCondition.Pause)PauseWatch("窗口暂不可用");
+            else if(condition==WatchCondition.Adjusting)return;
+            else if(!HasInvitedOnScreen(Screen.FromRectangle(bounds).WorkingArea))PauseWatch("没有同屏室友");
             else{
                 var cue=watchFeed.Latest;
                 if(cue!=null)WatchLifeTick(cue,watchInvited,bounds,watchFeed.Seconds);

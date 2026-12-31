@@ -151,7 +151,7 @@ namespace Nest {
                 return;
             }
             string label=data.Hz<=0?"暂无新帧":data.Signal??"观察中";
-            if(label=="画面移动"&&data.Direction!=0)label=data.Direction>0?"画面向右移动":"画面向左移动";
+            if(label=="画面移动"&&data.Direction!=0)label=data.Direction>0?"整体运动偏右":"整体运动偏左";
             LedgerPaint.Label(g,label,17,LedgerPaint.Ink,64,62,207,33,true);
             LedgerPaint.Right(g,"采样  "+data.Hz.ToString("0.0",CultureInfo.InvariantCulture)+"  帧 / 秒",13.5f,violet,299,63,179,31,true);
             if(data.Hz<=0){

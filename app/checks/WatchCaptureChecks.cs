@@ -13,7 +13,7 @@ namespace Nest {
         // own HWND on a private channel. The parent verifies the creator PID.
         const string FixturePrefix=@"Local\TrioNest-Watch-";
         const int OwnerOffset=0,HandleOffset=8,CommandOffset=16,AckOffset=20;
-        const int ReadyFixture=1,CoverFixture=2,ResizeFixture=3,MinimizeFixture=4,RestoreFixture=5,RenameFixture=6,FreezeFixture=7,ContinueFixture=8,ExitFixture=99;
+        const int ReadyFixture=1,CoverFixture=2,ResizeFixture=3,MinimizeFixture=4,RestoreFixture=5,RenameFixture=6,FreezeFixture=7,ContinueFixture=8,FullFixture=9,NormalFixture=10,BlackFixture=11,ExitFixture=99;
         [DllImport("user32.dll",EntryPoint="GetWindowThreadProcessId")]
         static extern uint FixtureOwner(IntPtr hwnd,out uint pid);
         [DllImport("user32.dll",EntryPoint="ShowWindow")]
@@ -57,6 +57,10 @@ namespace Nest {
                                     channel.Write(HandleOffset,target.Handle.ToInt64());
                                     break;
                                 case ContinueFixture: target.BackColor=blue;break;
+                                case FullFixture:
+                                    target.SendToBack();target.Bounds=Screen.PrimaryScreen.Bounds;break;
+                                case NormalFixture: target.Bounds=region;target.BackColor=blue;break;
+                                case BlackFixture: target.BackColor=Color.Black;break;
                                 case CoverFixture:
                                     cover.TopMost=true;cover.Show();
                                     if(!cover.Visible||!cover.Bounds.Contains(target.Bounds))return;
@@ -83,6 +87,7 @@ namespace Nest {
         bool FixtureWait(Func<bool> ready,int timeout){
             var t=Stopwatch.StartNew();
             do{
+                Application.DoEvents();
                 if(watchTarget!=null||watchFeed!=null)WatchTick();
                 if(ready())return true;
                 Thread.Sleep(38);
@@ -100,6 +105,10 @@ namespace Nest {
         }
 
         void CheckWatchCapture(){
+            bool running=timer.Enabled;timer.Stop();
+            try{RunWatchCapture();}finally{if(running)timer.Start();}
+        }
+        void RunWatchCapture(){
             CareFixture();
             var area=Screen.PrimaryScreen.WorkingArea;
             foreach(var p in pets)p.Place(area.Left+area.Width/2+(p.Id-1)*1.17f*h,area.Bottom-4,area,h,false);
@@ -121,6 +130,35 @@ namespace Nest {
                     uint pid;
                     Require(!child.HasExited&&channel.ReadInt32(OwnerOffset)==child.Id&&
                         FixtureOwner(hwnd,out pid)!=0&&pid==(uint)child.Id,"capture only the private test child");
+                    HandlePoint("WGC before first capture",true);
+                    // Use only our private fixture. A lone viewer may be carried
+                    // across a seam without a second authorization or new reader.
+                    using(var only=WatchWindow.Inspect(hwnd)){
+                        Require(only!=null&&StartAuthorized(only,new[]{false,false,true}),
+                            "single viewer can start the fixture");
+                        var feed=watchFeed;var life=watchLife;var cat=pets[2];
+                        Require(FixtureWait(()=>watchFeed==feed&&Watching(cat)&&ReadWatchSnapshot().Phase==WatchPhase.Live,6000),
+                            "lone viewer sees the test window ("+feed.Status+", "+ReadWatchSnapshot().Status+")");
+                        var drop=new Point(area.Left+area.Width/2,area.Top+area.Height/2);
+                        HoldOver(cat,drop);
+                        cat.WorkArea=new Rectangle(area.Left-area.Width,area.Top,area.Width,area.Height);
+                        WatchTick();
+                        var held=ReadWatchSnapshot().Actors[2];
+                        Require(cat.Held&&watchFeed==feed&&held.Invited&&!held.Watching&&held.Reason.Contains("跨屏"),
+                            "crossing a monitor boundary with the last viewer keeps the live reader");
+                        Release(false);WatchTick();
+                        Require(watchFeed==feed&&watchLife==life&&Watching(cat),"cancel preserves reader and mood engine");
+                        HoldOver(cat,drop);Release(true);WatchTick();
+                        Require(watchFeed==feed&&Watching(cat)&&watchLife==life&&cat.ProtectedUntil>now,
+                            "same-screen release resumes on the original feed without a cooldown");
+                        HoldOver(cat,GoldStar());
+                        Require(cat.Held&&AcceptsDrop(GoldStar()),"fixture drop is over the villa entrance");
+                        Release(true);
+                        Require(cat.Pref.Inside&&watchTarget==null&&watchInvited==null&&watchFeed==null,
+                            "last viewer entering home clears consent");
+                        Require(FixtureWait(()=>feed.Finished,2500),"last viewer entering home releases the worker");
+                        CallOutside(cat);cat.Stop(now);cat.Place(area.Left+area.Width/2+1.17f*h,area.Bottom-4,area,h,false);
+                    }
                     using(var target=WatchWindow.Inspect(hwnd)){
                         Rectangle before,after;
                         var invite=new[]{true,true,true};
@@ -129,6 +167,7 @@ namespace Nest {
                         Require(StartAuthorized(target,invite)&&watchFeed!=null,"start authorized WGC session");
                         var first=watchFeed;
                         ExpectFixtureColor(first,-1,"cool WGC sample");
+                        HandlePoint("WGC active",false);
                         Require(FixtureWait(delegate{
                             var cue=first.Latest;
                             return cue!=null&&cue.Kind==WatchKind.Still;
@@ -147,6 +186,15 @@ namespace Nest {
                             snapshot.Actors[0].Ago>=0,"the observer shows real feed measurements and reactions");
                         snapshot.Actors[0].Levels[0]=-123;
                         Require(ReadWatchSnapshot().Actors[0].Levels[0]>=0,"panel values are detached from the live model");
+                        send(BlackFixture);
+                        Require(FixtureWait(()=>first.Latest!=null&&!first.Latest.HasSample,1200)&&watchFeed==first,
+                            "one black transition discards pixels without retiring the WGC reader");
+                        send(ResizeFixture);
+                        ExpectFixtureColor(first,1,"resizing after one black frame restores the same reader");
+                        send(NormalFixture);
+                        ExpectFixtureColor(first,-1,"normal geometry after resizing");
+                        send(CoverFixture);
+                        ExpectFixtureColor(first,1,"warm color again after resize");
                         send(FreezeFixture);
                         var seats=watchLife;
                         var idle=Stopwatch.StartNew();
@@ -193,6 +241,28 @@ namespace Nest {
                                 "resume confirmation grants the reviewed target only");
                             resume.Close();
                         }
+                        // Only exercise the fixture HWND. Do not take over the user's foreground.
+                        Require(StartAuthorized(target,invite,true),"explicit same-window fullscreen grant");
+                        var allowed=watchFeed;
+                        ExpectFixtureColor(allowed,-1,"windowed baseline before fullscreen");
+                        send(FullFixture);
+                        Require(FixtureWait(()=>target.Check(out after)==WatchCondition.Fullscreen&&
+                            target.Check(out after,true)==WatchCondition.Ready&&after.Size==Screen.PrimaryScreen.Bounds.Size,3000),
+                            "dedicated fixture actually covers the display");
+                        Require(!FixtureWait(()=>watchFeed!=allowed,800),"fullscreen retains the authorized capture");
+                        ExpectFixtureColor(allowed,-1,"same WGC item delivers fullscreen frames");
+                        send(NormalFixture);
+                        Require(!FixtureWait(()=>watchFeed!=allowed,500),"leaving fullscreen retains the reader");
+                        ExpectFixtureColor(allowed,-1,"same item after leaving fullscreen");
+                        PauseWatch("手动暂停");
+                        Require(StartAuthorized(target,invite),"new confirmation defaults to windowed only");
+                        send(FullFixture);
+                        Require(FixtureWait(()=>watchFeed==null&&watchTarget==target,3000)&&watchPause=="未授权全屏陪看",
+                            "unconfirmed fullscreen pauses the next session");
+                        send(NormalFixture);
+                        Require(FixtureWait(()=>target.Check(out after)==WatchCondition.Ready,2500)&&watchFeed==null,
+                            "leaving fullscreen cannot resume without approval");
+                        var warm=HandlePoint("WGC after warmup",true);
                         for(int i=0;i<7;i++){
                             Require(StartAuthorized(target,invite)&&watchFeed!=null,"explicit restart "+(i+1));
                             var active=watchFeed;
@@ -206,7 +276,11 @@ namespace Nest {
                                         Require(watchFeed==active&&!watchInvited[1]&&pets[1].WatchPose==null,
                                             "one actor can leave without interrupting the other invitees");
                                         Require(!ReadWatchSnapshot().Actors[1].Invited,"observer follows individual departure");
-                                        WatchPanelAction();break;
+                                        HoldOver(pets[0],new Point(area.Left+area.Width/2,area.Top+area.Height/2));
+                                        WatchPanelAction();Release(false);WatchTick();
+                                        Require(watchFeed==null&&watchLife==null&&watchTarget==target,
+                                            "cancel during a manual pause never restarts collection");
+                                        break;
                                     case 1: ChangeMode(Mode.Focus);ChangeMode(Mode.Quiet);break;
                                     case 2: SetHidden(true);SetHidden(false);break;
                                     case 3: PollForeground(true,1);SetAway(false);break;
@@ -218,18 +292,26 @@ namespace Nest {
                                 Require(FixtureWait(()=>active.Finished&&watchFeed==null,2500)&&active.Latest==null&&
                                     watchLife==null&&watchTarget==target&&tray.Text.Contains("已暂停"),
                                     reason+" clears the reader, last cue, and expressions until reconfirmed");
+                                var released=HandlePoint("WGC release "+(i+1),false);
+                                if(i==5)Require(released[0]-warm[0]<=5&&released[1]-warm[1]<=5&&released[2]-warm[2]<=20,
+                                    "WGC repeated stops release native resources without forced collection");
                             }else{
                                 channel.Write(CommandOffset,ExitFixture);
-                                Require(FixtureWait(()=>child.HasExited&&watchFeed==null&&watchTarget==null&&active.Finished,4000)&&
-                                    active.Latest==null&&target.Check(out after)==WatchCondition.Ended&&
-                                    watchInvited==null&&markedIcon==null&&tray.Text==normalTray,
-                                    "closing the fixture ends consent, capture and worker");
+                                bool closed=FixtureWait(()=>child.HasExited&&watchFeed==null&&watchTarget==null&&active.Finished,4000);
+                                Require(closed,"closing fixture retires the reader and consent (child exited="+child.HasExited+
+                                    ", feed released="+(watchFeed==null)+", target released="+(watchTarget==null)+
+                                    ", worker finished="+active.Finished+")");
+                                Require(active.Latest==null&&target.Check(out after)==WatchCondition.Ended,
+                                    "closed fixture releases the last frame and target identity");
+                                Require(watchInvited==null&&markedIcon==null&&tray.Text==normalTray,
+                                    "closed fixture clears invitations and the tray indicator");
                                 Require(ReadWatchSnapshot().Phase==WatchPhase.Off&&viewedCue==null&&highlight==null,
                                     "closed fixture leaves the observer empty");
                             }
                         }
                     }
                 }finally{
+                    HandlePoint("WGC final",true);
                     channel.Write(CommandOffset,ExitFixture);
                     EndWatch();child.WaitForExit(1800);Fresh();
                 }

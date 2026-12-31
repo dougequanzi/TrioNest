@@ -132,8 +132,49 @@ namespace Nest {
                 grabbed=cat;press=origin=cat.DisplayFeet;
                 Drag(new Point(press.X-(int)Math.Ceiling(6*cat.ScaleFactor),press.Y));
                 WatchLifeTick(steady,all,small,3.5);
-                Require(cat.Held&&!all[2]&&!Watching(cat)&&pets.Take(2).All(p=>p.DisplayFeet==p.Feet&&Watching(p)),
-                    "crossing the drag threshold releases only the dragged seat and permits reflow");
+                Require(cat.Held&&all[2]&&!Watching(cat)&&pets.Take(2).All(p=>Watching(p)&&p.DisplayFeet==initial[p.Id]),
+                    "lifting a viewer suspends her pose without dropping the invitation or reseating neighbours");
+                Release(false);WatchLifeTick(steady,all,area,3.6);
+                Require(pets.All(Watching)&&all[2]&&cat.DisplayFeet==initial[2],
+                    "cancel returns to the original subtitle-safe seat");
+                all[0]=all[1]=false;
+                WatchLifeTick(new WatchCue{Kind=WatchKind.Cut,Strength=44,Fresh=true},all,small,5);
+                var before=cat.Feet;
+                var single=watchLife;
+                var middle=new Point(area.Left+area.Width/2,area.Top+area.Height/2);
+                var other=new Rectangle(area.Left-area.Width,area.Top,area.Width,area.Height);
+                HoldOver(cat,middle);
+                Require(cat.Held&&watchLife.Received(2)==44&&HasInvitedOnScreen(area),
+                    "the only viewer retains her invitation and mood while held");
+                cat.WorkArea=other;
+                WatchLifeTick(new WatchCue{Kind=WatchKind.Cut,Strength=88,Fresh=true},all,small,7.5);
+                Require(HasInvitedOnScreen(area)&&!HasInvitedOnScreen(other)&&
+                    watchLife.Received(2)==44&&WatchExclusion(cat,all,area).Contains("跨屏"),
+                    "temporary crossing keeps the original viewer and ignores new cues");
+                Release(false);WatchLifeTick(steady,all,small,7.6);
+                Require(cat.Feet==before&&Watching(cat)&&watchLife==single&&watchLife.Received(2)==44&&all[2],
+                    "cancel across the seam resumes without losing the previous mood");
+                HoldOver(cat,middle);cat.WorkArea=other;
+                Drag(new Point(middle.X+12,middle.Y));Release(true);
+                WatchLifeTick(steady,all,small,7.9);
+                Require(all[2]&&Watching(cat)&&cat.Feet!=before&&cat.ProtectedUntil>now&&watchLife==single,
+                    "crossing back before drop reseats the last viewer on the next tick");
+                HoldOver(cat,new Point(middle.X,area.Bottom-6));Release(true);
+                WatchLifeTick(steady,all,small,8.3);
+                Require(cat.Act=="sit"&&cat.SettleAfter>now&&all[2]&&Watching(cat)&&watchLife.Received(2)==44,
+                    "taskbar drop resumes immediately while retaining the normal rest timer");
+                cat.Life.Energy=22;WatchLifeTick(steady,all,small,8.4);
+                Require(!Watching(cat)&&all[2],"reseating never overrides fatigue");
+                cat.Life.Energy=82;cat.Stop(now);WatchLifeTick(steady,all,small,8.5);
+                HoldOver(cat,middle);cat.WorkArea=other;
+                Require(!FinishWatchMove(cat)&&!all[2]&&!HasInvitedOnScreen(area),
+                    "committing on another monitor withdraws the last invitation");
+                Release(false);
+                all[2]=true;WatchLifeTick(steady,all,small,8.6);
+                HoldOver(cat,GoldStar());Release(true);
+                Require(cat.Pref.Inside&&!all[2]&&cat.WatchPose==null,
+                    "actual doorway drop withdraws an invitation even on the same screen");
+                CallOutside(cat);
             }finally{
                 Release(false);watchInvited=null;ClearWatchLife();Fresh();
             }
@@ -171,7 +212,7 @@ namespace Nest {
                 "live pair faces actual positions and spontaneous games yield");
             WatchLifeTick(steady,all,bounds,4.4);Draw();
             Require(c.Pose=="look_left"&&c.WatchLift>.01&&c.WatchLift<.02,
-                "left support keeps the native left gaze and gives a small nod");
+                "left support at a distance faces left and gives a small nod");
             WatchLifeTick(steady,all,bounds,4.9);
             Require(c.WatchLift==0,"the left support nod settles without a loop");
             LeaveWatchLife(2);all[2]=false;
@@ -184,7 +225,7 @@ namespace Nest {
 
             all[2]=true;state.Social=false;BeginWatchLife();
             WatchLifeTick(new WatchCue{Kind=WatchKind.Color,Strength=24,Warmth=-.55,Fresh=true},all,bounds,2);
-            Require(d.WatchPose=="watch_up"&&f.WatchPose=="lean_in"&&c.WatchPose=="watch_up",
+            Require(d.WatchPose=="watch_right"&&f.WatchPose=="lean_in"&&c.WatchPose=="watch_left",
                 "cool tint attracts the whale without assigning a story or alarm");
             WatchLifeTick(cut,all,bounds,3);Draw();
             Require(d.Pose=="watch_up"&&f.Pose=="lean_in"&&c.Pose=="startled"&&pets.All(p=>watchLife.Hops(p.Id)==0),
@@ -200,12 +241,12 @@ namespace Nest {
             Require(watchLife.Received(2)==6,"live fourth shock is reduced to 15 percent");
             double tension=watchLife.TensionOf(2);
             WatchLifeTick(new WatchCue{Kind=WatchKind.Still,Duration=16},screenOnly,bounds,24);
-            Require(Watching(c)&&c.WatchPose=="watch_up"&&watchLife.Received(2)==6&&
+            Require(Watching(c)&&c.WatchPose=="watch_left"&&watchLife.Received(2)==6&&
                 watchLife.TensionOf(2)>10&&watchLife.TensionOf(2)<tension,
                 "long stillness retains the viewer and lets tension decay without resetting the seat");
             var motion=new WatchCue{Kind=WatchKind.Motion,Strength=36,Direction=-1,Motion=.28,Fresh=true};
             WatchLifeTick(motion,screenOnly,bounds,25);
-            Require(Watching(c)&&c.WatchPose=="look_left","renewed motion draws attention to the left");
+            Require(Watching(c)&&c.WatchPose=="watch_left","renewed motion retains spatial attention");
             ClearWatchLife();
 
             BeginWatchLife();
@@ -234,7 +275,7 @@ namespace Nest {
             Point parked=c.DisplayFeet;
             var still=new WatchCue{Kind=WatchKind.Still,Duration=14};
             WatchLifeTick(still,screenOnly,area,15.25);
-            Require(c.DisplayFeet==parked&&Watching(c)&&c.WatchPose=="watch_up"&&c.WatchLift==0,
+            Require(c.DisplayFeet==parked&&Watching(c)&&c.WatchPose==(parked.X<area.Left+area.Width/2?"watch_right":"watch_left")&&c.WatchLift==0,
                 "reaching fourteen still seconds does not move a viewer over the captions");
             state.Roam=false;
             WatchLifeTick(still,screenOnly,area,16);

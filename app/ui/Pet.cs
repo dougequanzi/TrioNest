@@ -16,14 +16,16 @@ namespace Nest {
         // A viewing overlay never becomes a life action, reward, or saved location.
         internal string WatchPose,WatchCloud;
         internal Size WatchOffset;
+        internal bool WatchMoved;
         internal float WatchLift;
         internal int WatchShake;
         string drawnCloud;
         int drawnShake,drawnBreath;
         bool drawnBlink;
-        internal Point DisplayFeet {get{return WatchPose!=null&&Free?Feet+WatchOffset:Feet;}}
+        internal Point JourneyFeet;
+        internal Point DisplayFeet {get{return Act=="journey"?JourneyFeet:WatchPose!=null&&Free?Feet+WatchOffset:Feet;}}
         internal void ClearWatching(){
-            WatchPose=WatchCloud=null;WatchOffset=Size.Empty;WatchLift=0;WatchShake=0;
+            WatchMoved=false;WatchPose=WatchCloud=null;WatchOffset=Size.Empty;WatchLift=0;WatchShake=0;
         }
         internal double NextPersonal, ProtectedUntil, WantsPlay;
         internal double SettleAfter=-1;
@@ -132,7 +134,7 @@ namespace Nest {
             double t=Math.Max(0,time-Began),phase=time*2.5+Id*1.3;
             double bob=0,tilt=0; string pose="idle";
             bool watching=WatchPose!=null&&Free&&!focus&&OnDuty==JobState.Unknown;
-            Point footAt=watching?DisplayFeet:Feet;
+            Point footAt=watching||Act=="journey"?DisplayFeet:Feet;
             if(Held){pose="drag";tilt=3.8*Math.Sin(time*5);bob=.009*Math.Sin(phase);}
             else if(Asleep){pose="sleep";bob=.006*(1+Math.Sin(phase*.65));}
             else if(OnDuty!=JobState.Unknown&&!focus&&Act!="duet"){
@@ -142,7 +144,7 @@ namespace Nest {
                 if(pose=="wave_greet"){tilt=2.5*Math.Sin(t*6);bob=.016*Math.Abs(Math.Sin(t*5));}
             }
             else if(watching){pose=WatchPose;bob=WatchLift;}
-            else if(Act=="walk"){
+            else if(Act=="walk"||Act=="journey"){
                 int part=(int)(t*4.6)%2;
                 pose=(MovingLeft?"move_left_":"move_right_")+(1+part);
                 bob=Id==0?.038+.038*Math.Sin(5*t):.037*Math.Abs(Math.Sin(4.6*Math.PI*t));
@@ -163,7 +165,7 @@ namespace Nest {
             else if(Act=="personal"){
                 pose="signature_idle";bob=.007*(1+Math.Sin(phase));
             }
-            else if(SleepCue){
+            else if(SleepCue||Act=="homeHint"){
                 pose="drowsy";
                 if(WaitingCue){
                     if(Id==0&&t>1.2)pose="sit";

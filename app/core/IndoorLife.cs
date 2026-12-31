@@ -7,7 +7,7 @@ namespace Nest {
                roomUnavailable||parlorSpec==null||grabbed!=null||carried!=null)return false;
             if(testing)return true;
             var s=parlorSpec.Seats[SeatId(p)];
-            var head=RoomPixel(s[0],s[1]-s[2]*2/3);
+            var head=RoomPixel(s[0],RoomSeats.Feet(s,p.Id,IndoorPose(p))-s[2]*2/3);
             return WindowFromPoint(head)==(BoardVisible?board.Handle:house.Handle);
         }
         void AnswerIndoorNight(Pet p){

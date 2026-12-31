@@ -44,17 +44,17 @@ namespace Nest {
                 detector.Clear();
                 Require(onsets==1&&motion>7100&&late.All(n=>n>=20)&&!poses.Contains("startled"),
                     "one onset in 30 minutes of small motion still sustains each viewer in the final five minutes");
-                Require(new[]{"popcorn","snack","stretch","rub_eyes","point"}.All(poses.Contains),
+                Require(new[]{"popcorn","snack","stretch","rub_eyes","point","point_left"}.All(poses.Contains),
                     "viewers snack, stretch, rub their eyes and point over a long screening");
                 var actor=new WatchActor();
                 live.Describe(2,actor,1800);
-                Require(actor.Focus=="画面"&&!String.IsNullOrEmpty(actor.Last)&&actor.Ago>=0&&actor.Ago<15&&
+                Require(actor.Focus=="画面中央"&&!String.IsNullOrEmpty(actor.Last)&&actor.Ago>=0&&actor.Ago<15&&
                     actor.Levels.All(v=>v>=0&&v<=100),"the panel can identify recent visible reactions and bounded emotions");
                 actor.Levels[0]=-1;
                 live.Step(pets,new WatchCue{Kind=WatchKind.Still,Duration=20},1820,true,true,false);
                 var paused=new WatchActor();
                 live.Describe(2,paused,1820);
-                Require(pets.All(p=>p.WatchPose=="watch_up")&&paused.Reason=="画面静止"&&
+                Require(pets[0].WatchPose=="watch_right"&&pets[1].WatchPose=="watch_up"&&pets[2].WatchPose=="watch_left"&&paused.Reason=="画面静止"&&
                     paused.Last==actor.Last&&Math.Abs(paused.Ago-actor.Ago-20)<.001&&paused.Levels[0]>=0,
                     "the quiet overlay keeps the last actual reaction, its age and a copy of the simulated emotions");
 
@@ -155,9 +155,9 @@ namespace Nest {
                     else if(layout==1)
                         Require(!live.Paired&&live.Hops(2)==1&&live.Hops(1)==2&&
                             Math.Abs(live.Received(2)-23*.35*.5)<.001&&Math.Abs(live.Received(1)-23*.12*.25)<.001&&
-                            actor.Focus==Art.Names[0]&&pets.All(p=>p.WatchPose!="comfort"),
+                            actor.Focus==Art.Names[0]&&pets.All(p=>p.WatchPose!="comfort"&&p.WatchPose!="comfort_left"),
                             "distant viewers on one screen exchange weaker glances without reaching across the screen");
-                    else Require(!live.Paired&&live.Hops(2)==0&&actor.Focus=="画面",
+                    else Require(!live.Paired&&live.Hops(2)==0&&actor.Focus=="画面中央",
                         "a cat on a separate display sees the picture but receives no social signal");
                 }
             }finally{

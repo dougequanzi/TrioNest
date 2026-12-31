@@ -7,6 +7,7 @@ namespace Nest {
         internal sealed partial class LiveRoom {
             sealed class Seat {
                 internal readonly double[] Level=(double[])baseline.Clone();
+                internal readonly Gaze Eye=new Gaze();
                 internal int Focus=-1,Hops=-1,Wave=-1,Cuts,Display;
                 internal bool Engaged,Fright,WaveFright;
                 internal int Looks,Breaks;
@@ -39,7 +40,7 @@ namespace Nest {
             }
             internal void Enter(int id){if(seats[id]==null)seats[id]=new Seat{NextBreak=lastTime+new[]{29,18,39}[id]};}
             bool Connected(Pet[] pets,int a,int b){
-                return a>=0&&b>=0&&a!=b&&seats[a]!=null&&seats[b]!=null&&pets[a].WorkArea==pets[b].WorkArea;
+                return a>=0&&b>=0&&a!=b&&seats[a]!=null&&seats[b]!=null&&!pets[a].Held&&!pets[b].Held&&pets[a].WorkArea==pets[b].WorkArea;
             }
             bool Close(Pet[] pets,int a,int b){
                 if(!Connected(pets,a,b))return false;
@@ -151,7 +152,7 @@ namespace Nest {
                 seats[leader].Add(Safety,14);seats[helper].Add(Joy,8);
             }
 
-            internal void Step(Pet[] pets,WatchCue cue,double t,bool social,bool mayPair,bool playful,int pressed=-1){
+            internal void Step(Pet[] pets,WatchCue cue,double t,bool social,bool mayPair,bool playful,int pressed=-1, System.Drawing.Rectangle window=default(System.Drawing.Rectangle)){
                 double dt=Math.Max(0,t-lastTime);lastTime=t;
                 // Stillness quiets this tick. The seat and its decaying mood stay
                 // alive until an actual interruption or the end of consent.
@@ -194,6 +195,8 @@ namespace Nest {
                 if(social&&mayPair)ConsiderPair(pets,t,playful);
                 if(mayPair&&leader<0&&pressed<0&&cue.Kind!=WatchKind.Warmup&&
                     cue.Kind!=WatchKind.Still&&t>=nextLeisure)TakeBreak(pets,t,playful);
+                JointAttention(pets,cue,t,social,pressed);
+                DirectEyes(pets,window.Width>0?window:pets[0].WorkArea,cue,t,dt,pressed);
                 foreach(var p in pets)if(p.Id!=pressed&&seats[p.Id]!=null)Render(pets,p,t,cue,quiet);
             }
             static string Toward(Pet from,Pet to){

@@ -149,12 +149,13 @@ namespace Nest {
             int visible=0,moving=0,pressed=-1;
             foreach(var p in pets){
                 int bit=1<<p.Id;
-                if(p.WorkArea==screen&&Shown(p))visible|=bit;
+                if(SameWatchDisplay(p.WorkArea,screen)&&Shown(p))visible|=bit;
                 watchSeats.Home[p.Id]=p.Feet;
                 watchSeats.Height[p.Id]=p.BodyHeight;
-                // A press is not a drag. Keep the same click target until the
-                // pointer crosses the threshold, but do not deliver new cues.
-                if(grabbed==p&&!p.Held&&Watching(p)&&invited[p.Id]&&Shown(p)&&OffDuty(p)&&p.WorkArea==screen){
+                // Freeze the seating plan while moving a viewer. The engine still
+                // decays her mood and skips cues that arrived under the pointer.
+                if(grabbed==p&&invited[p.Id]&&Shown(p)&&
+                   (p.Held?SameWatchDisplay(dragStartArea,screen):Watching(p)&&OffDuty(p)&&SameWatchDisplay(p.WorkArea,screen))){
                     pressed=p.Id;
                     continue;
                 }
@@ -166,7 +167,7 @@ namespace Nest {
                 if(p.WatchPose==null)p.WatchPose="watch_up";
                 watchLife.Enter(p.Id);
             }
-            // Keep the whole layout intact until the press becomes a drag or a pat.
+            // Apply pending geometry only after the gesture ends.
             if(pressed<0){
                 watchSeats.Arrange(screen,bounds,visible,moving);
                 foreach(var p in pets)if(Watching(p)){
@@ -175,7 +176,7 @@ namespace Nest {
                 }
             }
             watchLife.Step(pets,cue,seconds,state.Social,scene==null&&!menu.Visible&&grabbed==null&&
-                !NeedsAttention()&&speaker<0,state.Mode==Mode.Playful,pressed);
+                !NeedsAttention()&&speaker<0,state.Mode==Mode.Playful,pressed,bounds);
         }
     }
 }

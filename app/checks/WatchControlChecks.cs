@@ -7,6 +7,38 @@ namespace Nest {
     internal sealed partial class Room {
         void CheckWatchControl(){
             CareFixture();BuildMenu();
+            var screenArea=new Rectangle(0,0,1920,1080);
+            var viewport=new Rectangle(0,0,1920,1040);
+            Require(WatchWindow.Geometry(screenArea,screenArea,screenArea,false)==WatchCondition.Fullscreen&&
+                WatchWindow.Geometry(screenArea,screenArea,screenArea,true)==WatchCondition.Ready&&
+                WatchWindow.Geometry(viewport,viewport,screenArea,false)==WatchCondition.Ready,
+                "only opted-in fullscreen and normal maximized clients pass geometry");
+            Require(WatchWindow.Geometry(Rectangle.Empty,screenArea,screenArea,true)==WatchCondition.Adjusting&&
+                WatchWindow.Geometry(viewport,Rectangle.Empty,screenArea,false)==WatchCondition.Adjusting,
+                "incomplete drag geometry is never accepted as a usable frame");
+            Require(SameWatchDisplay(viewport,screenArea)&&!SameWatchDisplay(Rectangle.Empty,screenArea)&&
+                !SameWatchDisplay(new Rectangle(-1920,0,1920,1080),screenArea),
+                "a taskbar change is not a monitor crossing, adjacent monitors stay distinct");
+            var player=new IntPtr(41);
+            Require(WatchExempt(player,player,true)&&!WatchExempt(player,player,false)&&
+                !WatchExempt(new IntPtr(42),player,true)&&!WatchExempt(IntPtr.Zero,IntPtr.Zero,true),
+                "fullscreen exemption cannot transfer to another window");
+            var gate=new WatchContinuity(0);
+            Require(gate.Sample(4,false,false,false)==WatchStatus.NoSignal&&
+                new WatchContinuity(0).Sample(.2,true,false,true)==WatchStatus.Blank,"cold black or missing first frame is not accepted");
+            gate=new WatchContinuity(0);
+            Require(gate.Sample(.1,true,false,false)==WatchStatus.Active&&gate.Sample(63,false,false,false)==WatchStatus.Active&&
+                gate.Sample(64,true,false,true)==WatchStatus.Active&&gate.Sample(64.5,false,false,false)==WatchStatus.Active&&
+                gate.Sample(65,true,false,false)==WatchStatus.Active,"verified still and a brief black transition preserve consent");
+            Require(gate.Sample(66,true,false,true)==WatchStatus.Active&&gate.Sample(67.5,false,false,false)==WatchStatus.Blank,
+                "sustained blank times out even if no further frames arrive");
+            gate=new WatchContinuity(0);
+            Require(gate.Sample(1,false,true,false)==WatchStatus.Active&&gate.Sample(4,false,true,false)==WatchStatus.Active&&
+                gate.Sample(7,true,false,false)==WatchStatus.Active&&gate.Sample(25,false,false,false)==WatchStatus.Active,
+                "successfully resized source has no static timeout");
+            gate=new WatchContinuity(0);
+            for(int i=1;i<=15;i++)gate.Sample(i,false,true,false);
+            Require(gate.Sample(16,false,true,false)==WatchStatus.ResizeTimeout,"endless resize is bounded");
             var rate=new WatchRate();
             var mark=new WatchCue{HasSample=true};
             for(int i=0;i<8;i++)rate.Stamp(mark,.25*i,true);

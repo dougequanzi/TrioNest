@@ -8,7 +8,8 @@ namespace Nest {
         internal WatchKind Kind;
         internal int Strength, Direction;
         internal double Brightness, Suddenness, Warmth, Saturation, Motion, Rhythm, Duration;
-        internal bool Fresh,HasSample;
+        internal bool Fresh,HasSample,HasSpot;
+        internal double SpotX,SpotY;
         internal double Hz;
     }
 
@@ -22,10 +23,11 @@ namespace Nest {
         double started,lastTime,since,lastCut,cutRate,moving,lastMovement,toneSince;
         double lastLight,lastWarmth,lastSaturation,noiseFloor;
         bool following;
+        readonly WatchSpot spot=new WatchSpot();
 
         internal void Clear(){
             if(previous!=null)Array.Clear(previous,0,previous.Length);
-            previous=null;
+            previous=null;spot.Reset();
             width=height=direction=stableTone=candidateTone=0;
             started=lastTime=since=lastLight=lastWarmth=lastSaturation=noiseFloor=cutRate=toneSince=0;
             lastCut=moving=lastMovement=double.NegativeInfinity;
@@ -83,7 +85,7 @@ namespace Nest {
                 Clear();
                 return new WatchCue{Kind=WatchKind.Warmup};
             }
-            direction=0;
+            direction=0;spot.Reset();
             noiseFloor*=.85;
             if(seconds-lastMovement>.55)following=false;
             if(seconds-toneSince>=1)stableTone=candidateTone;
@@ -105,7 +107,7 @@ namespace Nest {
 
             int n=w*h,visible=0,lit=0,changed=0,large=0,red=0,green=0,blue=0,total=0;
             int margin=w/8,top=w*(h/5)*4,bottom=bgra.Length-top;
-            bool centerLit=false;
+            bool centerLit=false;spot.Begin();
             double light=0,balance=0,saturation=0,motion=0;
             for(int i=0;i<bgra.Length;i+=4){
                 if(bgra[i+3]==0)continue;
@@ -130,7 +132,7 @@ namespace Nest {
                     red+=dr;green+=dg;blue+=db;
                     total+=Math.Abs(dr)+Math.Abs(dg)+Math.Abs(db);
                 }
-                if(d>18)changed++;
+                if(d>18){changed++;spot.Add(i/4,w,h,d);}
                 if(d>65)large++;
             }
             // A black surface with only its title bar visible may be blocked. Never
@@ -189,6 +191,7 @@ namespace Nest {
                     cue.Fresh=true;
                 }else cue.Kind=WatchKind.Still;
             }
+            spot.Finish(cue,w,h,!warmup&&!cut&&!fade&&area>=.005&&cue.Motion>.002&&seconds-lastCut>.5,area);
             cue.Rhythm=seconds-lastCut<=MergeSeconds?cutRate:0;
             direction=warmup||cut?0:sign;
             Buffer.BlockCopy(bgra,0,previous,0,bgra.Length);

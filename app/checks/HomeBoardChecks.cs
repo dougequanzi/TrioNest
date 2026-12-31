@@ -24,6 +24,8 @@ namespace Nest {
             Require(!BoardOpen&&!house.Visible&&boardArt==null&&state.Ghost,"close restores hidden villa and releases board cache");
             HomeVisible(true);GhostMode(false);StartFold(true);MoveGroup(true);OpenBoard();
             board.ClientSize=new Size(1280,800);
+            DrawBoard();
+            using(var shot=board.Snapshot())shot.Save("home-seated.png",ImageFormat.Png);
             Job(SourceOf(0),JobState.Running,"board-fixture");
             double began=tracks[0].Began;
             Solo(1,"eat");Solo(2,"personal");

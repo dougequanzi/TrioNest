@@ -23,6 +23,24 @@ namespace Nest {
                 p.Seat=available;used[available]=true;
             }
         }
+        // Stations are surface contacts (x, y, reference height). Art.Draw uses
+        // the feet. Measure the overhang of each seated silhouette at 145 units,
+        // then scale it with the occupant, independently of room DPI or chair.
+        internal static int Feet(int[] seat,int id,string pose){
+            int drop=0;
+            switch(pose){
+                case "sit":case "look_left":case "look_right":case "comfort":
+                    drop=id==0?21:id==1?20:23;break;
+                case "work_1":case "work_2":
+                    drop=id==0?5:id==1?1:13;break;
+                case "eat_1":case "eat_2":
+                    drop=id==0?7:id==1?8:13;break;
+                case "signature_idle":if(id==2)drop=16;break;
+                case "drowsy":drop=id==1?5:13;break;
+                case "sleep":drop=id==1?8:13;break;
+            }
+            return seat[1]+(drop*seat[2]+72)/145;
+        }
         internal static int SeatAt(PointF pos,int[][] stations){
             for(int i=0;i<3;i++){
                 int[] s=stations[i];
@@ -54,10 +72,6 @@ namespace Nest {
                 Array.Copy(parlorSpec.Seats[SeatId(p)],picture.Seats[i],3);
             }
             ApplyVisit(picture.Seats,occupants);
-            // Align the cat's plain sit with the cushion. The saved chair, star
-            // pose and gestures use their original anchors. Hit testing reads this copy.
-            if(occupants[2]=="sit"&&SeatId(pets[2])==2&&!InVisit(pets[2]))
-                picture.Seats[2][1]+=6;
             picture.Frame=VisitFrame;
             picture.OverDesk=ServingDesk(visit);
             if(picture.DrawProps==null)picture.DrawProps=DrawVisit;

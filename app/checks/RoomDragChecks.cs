@@ -7,12 +7,15 @@ namespace Nest {
     internal sealed partial class Room {
         Point PickAt(Pet p){
             var s=parlorSpec.Seats[SeatId(p)];
-            return RoomPixel(s[0],s[1]-70);
+            return RoomPixel(s[0],RoomSeats.Feet(s,p.Id,IndoorPose(p))-70);
         }
         void LiftResident(Pet p,Point pt){
             var start=PickAt(p);
+            var s=picture.Seats[p.Id];
+            var feet=RoomPixel(s[0],RoomSeats.Feet(s,p.Id,occupants[p.Id]));
             BeginMoveHouse(start);
             MoveHouse(pt);
+            Require(carryFrom==feet,"carry starts at the displayed feet "+p.Id);
             Require(carried==p&&hand.Visible&&!p.Visible&&occupants[p.Id]==null&&p.Pref.Inside,
                 "one drag image with old seat reserved for "+p.Id);
         }
@@ -33,7 +36,7 @@ namespace Nest {
             LiftResident(cat,other);EndMoveHouse(true);
             Require(SeatId(cat)==0&&store.Load().Pets[2].Seat==0&&DoorHit(PickAt(cat))==cat.Id,
                 "manual seat preference survives reload and controls follow the new resident");
-            Require(picture.Seats[2][1]==parlorSpec.Seats[0][1],"seat-specific sofa offset never follows the cat to the desk");
+            Require(picture.Seats[2][1]==parlorSpec.Seats[0][1],"desk support replaces the sofa when the cat changes seats");
             ComeHome(dragon);
             Require(pets.Select(SeatId).Distinct().Count()==3&&SeatId(dragon)==2,
                 "returning resident never steals an occupied chair");

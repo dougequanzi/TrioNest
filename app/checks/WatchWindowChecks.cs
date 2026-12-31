@@ -25,7 +25,14 @@ namespace Nest {
                     "reject absent targets and TrioNest's own windows");
                 key(list[1].Caption).PerformClick();
                 Require(confirm.Enabled&&picker.Target==null,"selecting a row alone does not authorize capture");
+                var option=picker.Controls.OfType<CheckBox>().Single();
+                Require(option.Enabled&&!option.Checked&&!picker.AllowFullscreen,"fullscreen permission defaults off");
+                option.Checked=true;
+                Require(!picker.AllowFullscreen,"checking a box alone does not authorize a session");
                 SavePanel(picker,"watch-picker.png");
+                all.First(b=>b.Text==list[0].Caption).PerformClick();
+                Require(!option.Checked,"switching windows drops the fullscreen choice");
+                key(list[1].Caption).PerformClick();
                 picker.SetAvailability((id,rect)=>id==1?"已隐藏":"在其他屏");
                 Require(!confirm.Enabled&&Art.Names.All(name=>!key(name).Enabled),"no silent capture when all viewers are hidden or on another display");
                 picker.SetAvailability(null);

@@ -6,6 +6,46 @@ using System.Windows.Forms;
 
 namespace Nest {
     internal sealed partial class Room {
+        void CheckSeatContacts(){
+            // Exercise all nine character/seat pairs in the live room path.
+            // Bands mark the padded tops in the 560 x 380 background.
+            int[] top={300,305,277},bottom={310,317,287},skirt={21,20,23};
+            int[] saved=pets.Select(SeatId).ToArray();
+            int oldKey=picture.Key();
+            using(var sheet=Art.New(560,3*380))
+            using(var g=Art.PenBoard(sheet)){
+                try{
+                    for(int shift=0;shift<3;shift++){
+                        foreach(var p in pets)p.Pref.Seat=(p.Id+shift)%3;
+                        DrawHouse();
+                        int key=picture.Key();
+                        DrawHouse();
+                        Require(picture.Key()==key,"repainting cannot accumulate seating offsets "+shift);
+                        foreach(var p in pets){
+                            int id=p.Id,place=SeatId(p);
+                            int[] s=picture.Seats[id];
+                            int feet=RoomSeats.Feet(s,id,occupants[id]),hip=feet-skirt[id];
+                            Require(occupants[id]=="sit"&&hip>=top[place]&&hip<=bottom[place]&&feet<=337&&
+                                RoomSeats.SeatAt(new PointF(s[0],s[1]),parlorSpec.Seats)==place,
+                                "hips on upholstery, feet clear of reveal clip "+id+" at "+place);
+                            Require(DoorHit(RoomPixel(s[0],feet-75))==id&&DoorHit(RoomPixel(s[0],feet-3))==id&&
+                                DoorHit(RoomPixel(s[0],feet-(int)Math.Ceiling(art.Height(id,"sit",s[2]))-3))!=id,
+                                "head and dangling shoes follow the rendered pose "+id+" at "+place);
+                            Require(RoomSeats.Feet(s,id,"work_1")==RoomSeats.Feet(s,id,"work_2")&&
+                                RoomSeats.Feet(s,id,"eat_1")==RoomSeats.Feet(s,id,"eat_2")&&
+                                RoomSeats.Feet(s,id,"pass_right")==s[1],
+                                "working, eating and passing keep their support "+id+" at "+place);
+                        }
+                        using(var snap=house.Snapshot())g.DrawImage(snap,new Rectangle(0,380*shift,560,380));
+                    }
+                }finally{
+                    foreach(var p in pets)p.Pref.Seat=saved[p.Id];
+                    DrawHouse();
+                }
+                sheet.Save("home-seats.png",ImageFormat.Png);
+            }
+            Require(picture.Key()==oldKey,"rotating seats restores the original room exactly");
+        }
         void CheckRoomDays(){
             testMotion=false;CareFixture();
             var d=pets[0];var f=pets[1];var c=pets[2];
@@ -23,7 +63,9 @@ namespace Nest {
             Require(d.Asleep&&!CanVisit("star",1,2),"sofa sleep prevents noisy games");
             FurniturePress(new PointF(500,295));boardMenu.Items[0].PerformClick();
             Require(!d.Asleep&&d.Life.LastNight==0,"manual wake has no night evidence");d.Stop(now);
-            FurniturePress(new PointF(177,312));boardMenu.Items[0].PerformClick();
+            Require(!parlorSpec.TableBounds.Contains(160,315)&&parlorSpec.TableBounds.Contains(248,315)&&
+                house.OnFurniture(new PointF(248,315)),"the front tea table and its menu moved together");
+            FurniturePress(new PointF(248,315));boardMenu.Items[0].PerformClick();
             Require(d.Act=="eat","tea table feeds the selected resident");d.Stop(now);
             Job(SourceOf(0),JobState.Running,"room-table");
             DrawHouse();
@@ -51,8 +93,14 @@ namespace Nest {
             CancelVisit();DrawHouse();
             using(var shot=house.Snapshot())shot.Save("home-night.png",ImageFormat.Png);
             DrawHouse();
-            Require(!picture.OverDesk&&occupants[2]=="sit"&&picture.Seats[2][1]==301&&
-                parlorSpec.Seats[2][1]==295&&SeatId(c)==2,"plain sofa sit settles six units lower without drifting or moving the seat");
+            Require(!picture.OverDesk&&occupants[2]=="sit"&&picture.Seats[2][1]==parlorSpec.Seats[2][1]&&
+                SeatId(c)==2,"plain sofa sit keeps the support point fixed");
+            CheckSeatContacts();
+            foreach(var p in pets)p.Start("sleep",now,0);
+            DrawHouse();
+            Require(occupants.All(x=>x=="sleep"),"resting poses use the same supports");
+            using(var shot=house.Snapshot())shot.Save("home-rest.png",ImageFormat.Png);
+            foreach(var p in pets)p.Stop(now);
             simulatedDay=simulatedDay.Date.AddHours(23);
             d.NextNight=0;
             StartFold(false);IndoorStep(d,.1);

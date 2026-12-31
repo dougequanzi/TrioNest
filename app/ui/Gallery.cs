@@ -18,8 +18,9 @@ namespace Nest {
             "工作 ①", "工作 ②", "催更", "吃饭 ①", "吃饭 ②", "传星星",
             "说话", "疑惑", "害羞", "大笑", "专注", "专属日常",
             "仰看","前倾追看","受惊缩肩","松口气","看向左边","看向右边",
-            "捂眼","指缝偷看","泪眼","拍手","抱紧","伸手安慰",
-            "抱爆米花","偷吃","指向上方","伸懒腰","揉眼睛","坐着打盹","向左抛接","向右抛接"
+            "捂眼","指缝偷看","泪眼","拍手","抱紧","向右安慰",
+            "抱爆米花","偷吃","指向右上","伸懒腰","揉眼睛","坐着打盹","向左抛接","向右抛接",
+            "仰看左上","仰看右上","指向左上","向左安慰"
         };
         internal static string PoseLabel(string pose){
             int i=Array.IndexOf(Art.PoseKeys,pose);
@@ -65,7 +66,7 @@ namespace Nest {
             }
             for(int i=0;i<chapters.Length;i++){
                 int start=i*PageSize;
-                var b=chapters[i]=new WorkButton{Text=i==0?"日常  01–24":"陪看与互动  25–44",BackColor=Paper,Cursor=Cursors.Hand};
+                var b=chapters[i]=new WorkButton{Text=i==0?"日常  01–24":"陪看与互动  25–48",BackColor=Paper,Cursor=Cursors.Hand};
                 PlaceControl(b,i==0?199:324,18,i==0?119:163,32);
                 b.Click+=delegate{Choose(start);};Controls.Add(b);
             }

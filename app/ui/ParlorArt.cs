@@ -22,11 +22,14 @@ namespace Nest {
         public int[] Desk {get;set;}
         public int[] Table {get;set;}
         public int[] Lamp {get;set;}
+        public int[] DeskPad {get;set;}
         public int[] Cushion {get;set;}
         public int[][] Seats {get;set;}
         public string[] Layers {get;set;}
         internal PointF Threshold {get{return new PointF(Sill[0],Sill[1]);}}
         static Rectangle Rect(int[] a,int i=0){return new Rectangle(a[i],a[i+1],a[i+2],a[i+3]);}
+        internal RectangleF DeskBounds {get{return Rect(Desk,4);}}
+        internal RectangleF TableBounds {get{return Rect(Table,4);}}
         internal bool Entrance(PointF pt){
             if(Rect(Mat).Contains(Point.Truncate(pt)))return true;
             var r=Rect(Drop);
@@ -48,7 +51,7 @@ namespace Nest {
                 spec.Sill==null||spec.Sill.Length!=2||spec.Drop==null||spec.Drop.Length!=4||spec.Mat==null||spec.Mat.Length!=4||
                 spec.RoomPixels==null||spec.RoomPixels.Length!=2||spec.FurniturePixels==null||spec.FurniturePixels.Length!=2||
                 new[]{spec.Eaves,spec.Window,spec.Floor}.Any(v=>v==null||v.Length<6||v.Length%2!=0)||
-                new[]{spec.Desk,spec.Table,spec.Lamp,spec.Cushion}.Any(v=>v==null||v.Length!=8||
+                new[]{spec.Desk,spec.Table,spec.Lamp,spec.DeskPad,spec.Cushion}.Any(v=>v==null||v.Length!=8||
                     !new Rectangle(0,0,spec.FurniturePixels[0],spec.FurniturePixels[1]).Contains(Rect(v))||
                     !new Rectangle(0,0,560,380).Contains(Rect(v,4)))||!spec.Entrance(spec.Threshold))
                 throw new InvalidDataException("客厅锚点不完整。");
@@ -62,11 +65,11 @@ namespace Nest {
         internal readonly ParlorSpec Spec;
         readonly Size size;
         readonly float k;
-        Bitmap shell,desk,table,lamp,cushion,canvas,actors;
+        Bitmap shell,desk,table,lamp,deskPad,cushion,canvas,actors;
         internal Bitmap Image {get{return canvas;}}
         internal long Bytes {get{
             long n=0;
-            foreach(var b in new[]{shell,desk,table,lamp,cushion,canvas,actors})if(b!=null)n+=4L*b.Width*b.Height;
+            foreach(var b in new[]{shell,desk,table,lamp,deskPad,cushion,canvas,actors})if(b!=null)n+=4L*b.Width*b.Height;
             return n;
         }}
         internal bool Fits(ParlorLayout layout){return layout.Bounds.Size==size;}
@@ -99,6 +102,7 @@ namespace Nest {
                 ReadPng("room",spec.RoomPixels,b=>shell=Resample(b,new Rectangle(0,0,b.Width,b.Height),size.Width,size.Height));
                 ReadPng("furniture",spec.FurniturePixels,b=>{
                     desk=Cut(b,spec.Desk);table=Cut(b,spec.Table);
+                    deskPad=Cut(b,spec.DeskPad);
                     lamp=Cut(b,spec.Lamp);cushion=Cut(b,spec.Cushion);
                 });
                 canvas=Art.New(size.Width,size.Height);
@@ -146,16 +150,18 @@ namespace Nest {
             var color=Picture.Blocked?Color.FromArgb(201,78,104):Color.FromArgb(74,186,137);
             using(var wash=new SolidBrush(Color.FromArgb(95,color)))
             using(var edge=new Pen(color,2)){
-                g.FillEllipse(wash,s[0]-48,s[1]-21,96,25);
-                g.DrawEllipse(edge,s[0]-48,s[1]-21,96,25);
+                g.FillEllipse(wash,s[0]-42,s[1]-10,84,20);
+                g.DrawEllipse(edge,s[0]-42,s[1]-10,84,20);
             }
         }
         internal int ResidentAt(Art art,PointF point){
             if(OnFurniture(point))return -1;
             for(int id=2;id>=0;id--){
                 var seat=Station(id);
-                if(last[id]!=null&&Math.Abs(point.X-seat[0])<seat[2]*.43f&&point.Y<=seat[1]&&
-                    point.Y>seat[1]-art.Height(id,last[id],seat[2]))return id;
+                if(last[id]==null)continue;
+                int feet=RoomSeats.Feet(seat,id,last[id]);
+                if(Math.Abs(point.X-seat[0])<seat[2]*.43f&&point.Y<=feet&&
+                    point.Y>feet-art.Height(id,last[id],seat[2]))return id;
             }
             return -1;
         }
@@ -197,9 +203,14 @@ namespace Nest {
             for(int i=0;i<3;i++){
                 if(poses[i]==null)continue;
                 var seat=Station(i);
-                using(var brush=new SolidBrush(Color.FromArgb(45,82,52,105)))
-                    g.FillEllipse(brush,seat[0]-35,seat[1]-8,70,11);
-                art.Draw(g,i,poses[i],seat[0],seat[1],seat[2]);
+                // Keep the shadow under the seated weight, off the sofa front.
+                float w=seat[2]*.25f;
+                using(var edge=new SolidBrush(Color.FromArgb(28,66,39,88)))
+                using(var core=new SolidBrush(Color.FromArgb(54,66,39,88))){
+                    g.FillEllipse(edge,seat[0]-w,seat[1]-6,2*w,13);
+                    g.FillEllipse(core,seat[0]-w*.78f,seat[1]-4,1.56f*w,8);
+                }
+                art.Draw(g,i,poses[i],seat[0],RoomSeats.Feet(seat,i,poses[i]),seat[2]);
             }
             if(Picture!=null&&Picture.DrawProps!=null&&Picture.Frame>0&&!Picture.OverDesk)
                 Picture.DrawProps(g,art,Picture.Seats,poses,1);
@@ -221,6 +232,7 @@ namespace Nest {
                     Light(g,light);
                     float swing=steady?0:(float)(Math.Sin(people*2*Math.PI)*10*(1-people));
                     Prop(g,lamp,Spec.Lamp,swing);
+                    Prop(g,deskPad,Spec.DeskPad);
                     Prop(g,cushion,Spec.Cushion);
                     if(steady){
                         if(actors!=null){actors.Dispose();actors=null;}
@@ -254,8 +266,8 @@ namespace Nest {
             lastLarge=large;lastLight=light;Array.Copy(poses,last,3);
         }
         public void Dispose(){
-            foreach(var b in new[]{shell,desk,table,lamp,cushion,canvas,actors})if(b!=null)b.Dispose();
-            shell=desk=table=lamp=cushion=canvas=actors=null;
+            foreach(var b in new[]{shell,desk,table,lamp,deskPad,cushion,canvas,actors})if(b!=null)b.Dispose();
+            shell=desk=table=lamp=deskPad=cushion=canvas=actors=null;
         }
     }
 }

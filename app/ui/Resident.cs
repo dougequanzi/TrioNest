@@ -30,7 +30,9 @@ namespace Nest {
             if(hide==away)return;
             away=hide;clearSince=-1;
             if(hide){
-                CancelGrabs();DrawHouse();EndHover();Interrupted();
+                CancelTrip();CancelGrabs();DrawHouse();EndHover();Interrupted();
+                restoreRoutes=routes!=null&&!routes.IsDisposed&&routes.Visible;
+                if(restoreRoutes)routes.Hide();
                 if(BoardVisible){
                     reopenBoard=true;
                     board.Hide();UnloadBoard();
@@ -54,6 +56,7 @@ namespace Nest {
                     reopenBoard=false;
                     if(BoardOpen)board.RestorePanel();else OpenBoard();
                 }
+                if(restoreRoutes&&routes!=null&&!routes.IsDisposed)routes.RestorePanel();
                 if(restoreJournal&&journal!=null&&!journal.IsDisposed&&!journal.Visible)journal.RestorePanel();
                 if(restoreGallery&&gallery!=null&&!gallery.IsDisposed&&!gallery.Visible)gallery.RestorePanel();
                 if(restoreBook&&book!=null&&!book.IsDisposed&&!book.Visible)book.RestorePanel();
@@ -102,7 +105,17 @@ namespace Nest {
             CheckBoardDisplay();
             LocateHouse();
             foreach(var p in pets){
-                if(p.Held||p.Pref.Inside)continue;
+                if(p.Held)continue;
+                if(p.Pref.Inside){
+                    // An indoor resident has no live desktop window to receive DPI changes.
+                    var saved=SavedMonitor(p.Pref);
+                    if(saved.WorkingArea!=p.WorkArea||p.ScaleFactor!=DisplayDpi.At(saved)){
+                        MeasurePet(p,saved);
+                        var anchor=SavedFeet(p.Pref,p.WorkArea,p.ScaleFactor);
+                        p.Place(anchor.X,anchor.Y,p.WorkArea,p.BodyHeight,false);
+                    }
+                    continue;
+                }
                 var display=SavedMonitor(p.Pref);
                 var previous=p.WorkArea;int oldHeight=p.BodyHeight;
                 MeasurePet(p,display);

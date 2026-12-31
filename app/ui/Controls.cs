@@ -156,6 +156,7 @@ namespace Nest {
             if(p.OnDuty!=JobState.Unknown)return WorkArt.Label(p.OnDuty);
             if(Watching(p))return "陪看中";
             switch(p.Act){
+                case "journey":return trip!=null&&trip.Home?"回家路上":"出门中";
                 case "work":case "rush":return "努力赶稿";
                 case "pass":return "传星星";
                 case "walk":return p==visitor?"去找室友":p.AfterWalk!=null?"回去歇一会儿":"散散步";

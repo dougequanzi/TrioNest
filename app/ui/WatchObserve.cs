@@ -33,7 +33,8 @@ namespace Nest {
         string WatchExclusion(Pet p,bool[] invited,Rectangle screen){
             if(!invited[p.Id])return "本次没有邀请她";
             if(!Shown(p))return "已隐藏";
-            if(p.WorkArea!=screen)return "不在播放窗口所在的屏幕";
+            if(grabbed==p&&p.Held)return SameWatchDisplay(p.WorkArea,dragStartArea)?"正在换座":"跨屏松手将退出陪看";
+            if(!SameWatchDisplay(p.WorkArea,screen))return "不在播放窗口所在的屏幕";
             if(grabbed==p||p.Held)return "正在和你互动";
             if(p.Asleep||p.Bedtime)return "正在休息";
             if(!OffDuty(p)){
@@ -42,6 +43,9 @@ namespace Nest {
             }
             if(p.Act=="eat"||p.Life.Food<20)return "先填饱肚子";
             if(p.Life.RestNeeded)return "有点累，先歇一会儿";
+            // Keep the normal rest timer and protection against roaming, but
+            // allow a free viewer to look back up immediately after a seat move.
+            if(p.WatchMoved&&p.Free&&p!=visitor&&!p.Life.Urgent)return null;
             if(p==visitor||p.SettleAfter>=0)return "正在挪位置";
             if(now<p.ProtectedUntil)return "刚互动过，稍后回来";
             return Available(p)?null:"还在忙别的事";

@@ -120,6 +120,7 @@ namespace Nest {
         }
         void ShowSettings(){
             ResetBoardMenu();Preferences(boardMenu.Items);
+            Item(boardMenu.Items,"回家的路…",OpenRoutes);
             boardMenu.Show(Cursor.Position);
         }
         void ShowIndoorMenu(int id){
